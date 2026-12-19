@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="description" content="Bork — one AI agent for chat, code, documents, design and daily life.">
+  <title>Bork — One agent, every task</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff6b4a'/%3E%3Ctext x='32' y='44' font-size='34' font-family='Arial, sans-serif' font-weight='700' text-anchor='middle' fill='white'%3EB%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar" aria-label="Bork navigation">
+      <div class="brand">
+        <div class="brand-mark">B</div>
+        <div>
+          <div class="brand-name">Bork</div>
+          <div class="brand-tag">One agent. Every task.</div>
+        </div>
+      </div>
+
+      <nav id="nav" class="nav" aria-label="Modes"></nav>
+
+      <div class="sidebar-foot">
+        <button type="button" class="btn ghost open-chats-btn" aria-label="Saved chats">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          Saved chats
+          <span class="chat-count" hidden></span>
+        </button>
+        <button type="button" class="btn primary new-chat-btn" id="newChatBtn">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          New chat
+        </button>
+        <button type="button" class="btn ghost open-settings-btn" id="openSettingsBtn">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          Settings
+        </button>
+      </div>
+    </aside>
+
+    <div class="content">
+      <header class="mobile-top">
+        <div class="brand brand-mobile">
+          <div class="brand-mark">B</div>
+          <div class="brand-name">Bork</div>
+        </div>
+        <div class="mobile-actions">
+          <button type="button" class="provider-badge" title="AI provider — tap to change">Demo mode</button>
+          <button type="button" class="icon-btn open-settings-btn" aria-label="Settings">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          </button>
+          <button type="button" class="icon-btn new-chat-btn" aria-label="New chat">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+          <button type="button" class="icon-btn open-chats-btn" aria-label="Saved chats">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            <span class="chat-count mobile-count" hidden></span>
+          </button>
+        </div>
+      </header>
+
+      <nav id="modeTabs" class="mode-tabs" aria-label="Modes"></nav>
+
+      <header class="topbar">
+        <div class="mode-heading">
+          <h1 id="modeTitle">Chat</h1>
+          <p id="modeSubtitle">Your all-around AI assistant — questions, ideas, writing, life.</p>
+        </div>
+        <div class="top-actions">
+          <button type="button" class="provider-badge" title="AI provider — tap to change">Demo mode</button>
+          <button type="button" class="btn small ghost new-chat-btn">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            New chat
+          </button>
+        </div>
+      </header>
+
+      <div id="docsBar" class="docs-bar" hidden>
+        <span class="docs-label">Format</span>
+        <div class="docs-types" role="tablist" aria-label="Document type">
+          <button type="button" class="docs-type" data-doctype="docx" role="tab">Word</button>
+          <button type="button" class="docs-type" data-doctype="pdf" role="tab">PDF</button>
+          <button type="button" class="docs-type" data-doctype="pptx" role="tab">PowerPoint</button>
+          <button type="button" class="docs-type" data-doctype="xlsx" role="tab">Excel</button>
+        </div>
+      </div>
+
+      <div id="personalTabs" class="sub-tabs" hidden role="tablist" aria-label="Personal sections">
+        <button type="button" class="sub-tab" data-ptab="assistant" role="tab">Assistant</button>
+        <button type="button" class="sub-tab" data-ptab="tasks" role="tab">Tasks</button>
+        <button type="button" class="sub-tab" data-ptab="notes" role="tab">Notes</button>
+      </div>
+
+      <section id="chatSection" class="chat-section">
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <div id="emptyState" class="empty-state"></div>
+        <div class="composer-wrap">
+          <div id="voiceBar" class="voice-bar" hidden>
+            <span class="voice-dot" aria-hidden="true"></span>
+            <span id="voiceTranscript" class="voice-transcript empty" role="status" aria-live="polite">Listening…</span>
+          </div>
+          <div id="attachmentsBar" class="attachments-bar" hidden></div>
+          <form id="composer" class="composer" autocomplete="off">
+            <button type="button" id="attachBtn" class="attach-btn" aria-label="Attach files" title="Attach images, text files or PDFs">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+            <input type="file" id="fileInput" accept="image/*,text/*,application/pdf,.pdf,.txt,.md,.markdown,.csv,.json,.log,.yaml,.yml" multiple hidden>
+            <textarea id="input" rows="1" placeholder="Ask Bork anything…" aria-label="Message Bork"></textarea>
+            <button type="button" id="micBtn" class="mic-btn" aria-label="Start voice input" aria-pressed="false" title="Voice input">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+            <button type="button" id="sendBtn" class="send-btn" aria-label="Send message">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </form>
+          <p class="composer-hint">Bork can make mistakes — double-check anything important.</p>
+        </div>
+      </section>
+
+      <section id="tasksSection" class="panel-section" hidden>
+        <div class="panel-inner">
+          <div class="panel-head">
+            <div>
+              <h2>Tasks</h2>
+              <p id="tasksSummary" class="panel-sub">Nothing here yet.</p>
+            </div>
+            <div class="panel-actions">
+              <button type="button" id="planDayBtn" class="btn small primary">Plan my day with Bork</button>
+              <button type="button" id="clearDoneBtn" class="btn small ghost">Clear done</button>
+            </div>
+          </div>
+          <form id="taskForm" class="task-form">
+            <input id="taskInput" type="text" placeholder="Add a task and press Enter…" maxlength="200" aria-label="New task" autocomplete="off">
+            <button type="submit" class="btn small primary">Add</button>
+          </form>
+          <ul id="taskList" class="task-list"></ul>
+        </div>
+      </section>
+
+      <section id="notesSection" class="panel-section" hidden>
+        <div class="panel-inner">
+          <div class="panel-head">
+            <div>
+              <h2>Notes</h2>
+              <p class="panel-sub">Quick notes, saved on this device.</p>
+            </div>
+            <button type="button" id="newNoteBtn" class="btn small primary">+ New note</button>
+          </div>
+          <div id="noteEditor" class="note-editor" hidden>
+            <input id="noteTitle" type="text" placeholder="Title" maxlength="120" aria-label="Note title" autocomplete="off">
+            <textarea id="noteBody" rows="6" placeholder="Write something…" aria-label="Note text"></textarea>
+            <div class="note-editor-actions">
+              <button type="button" id="saveNoteBtn" class="btn small primary">Save note</button>
+              <button type="button" id="cancelNoteBtn" class="btn small ghost">Cancel</button>
+            </div>
+          </div>
+          <div id="notesList" class="notes-list"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-head">
+        <h2 id="settingsTitle">Settings</h2>
+        <button type="button" class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="providerSelect">AI provider</label>
+          <select id="providerSelect">
+            <option value="demo">Demo mode (no key needed)</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic (Claude)</option>
+            <option value="gemini">Google Gemini</option>
+          </select>
+        </div>
+        <div class="field" id="keyField">
+          <label for="apiKeyInput">API key</label>
+          <div class="key-wrap">
+            <input id="apiKeyInput" type="password" placeholder="Paste your API key" autocomplete="off" spellcheck="false">
+            <button type="button" id="toggleKeyBtn" class="btn small ghost">Show</button>
+          </div>
+          <p class="field-hint" id="keyHint">Stored only on this device.</p>
+        </div>
+        <div class="field" id="modelField">
+          <label for="modelInput">Model</label>
+          <input id="modelInput" type="text" placeholder="e.g. gpt-4o-mini" autocomplete="off" spellcheck="false">
+          <p class="field-hint" id="modelHint"></p>
+        </div>
+        <p class="form-error" id="settingsError" hidden></p>
+        <div class="privacy-note">Your key stays in this browser and goes straight to the provider you pick. Bork has no server of its own.</div>
+        <button type="button" id="clearDataBtn" class="btn small danger">Clear all data</button>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="cancelSettingsBtn" class="btn ghost">Cancel</button>
+        <button type="button" id="saveSettingsBtn" class="btn primary">Save settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="chatsModal" class="modal" hidden>
+    <div class="modal-card chats-card" role="dialog" aria-modal="true" aria-labelledby="chatsTitle">
+      <div class="modal-head">
+        <h2 id="chatsTitle">Saved chats</h2>
+        <button type="button" class="icon-btn" id="closeChatsBtn" aria-label="Close saved chats">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p id="chatsSubtitle" class="chats-sub"></p>
+        <button type="button" class="btn primary new-chat-btn chats-new-btn">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          New chat
+        </button>
+        <div id="chatsList" class="chats-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="previewModal" class="modal preview-modal" hidden>
+    <div class="preview-card" role="dialog" aria-modal="true" aria-label="Live preview">
+      <div class="preview-head">
+        <span id="previewTitle">Live preview</span>
+        <button type="button" id="closePreviewBtn" class="icon-btn" aria-label="Close preview">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <iframe id="previewFrame" title="Live preview" sandbox="allow-scripts allow-modals allow-popups allow-forms"></iframe>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Document, PDF and Office libraries (with built-in fallbacks if a cdn is unavailable) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+  <script defer src="js/markdown.js"></script>
+  <script defer src="js/export.js"></script>
+  <script defer src="js/providers.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
