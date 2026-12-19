@@ -2369,3 +2369,300 @@ a {
     border: 0;
   }
 }
+
+
+
+/* ---------- Task views, editing & calendar ---------- */
+
+.view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.view-toggle-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.view-toggle-btn.active {
+  background: var(--accent-grad);
+  color: #fff;
+}
+
+.task-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.task-edit {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.task-edit:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+
+.task-edit .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.task-item.editing {
+  display: block;
+  padding: 12px 14px;
+}
+
+.task-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.task-edit-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: #121722;
+  color: var(--text);
+  outline: none;
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.task-edit-input:focus {
+  border-color: rgba(255, 138, 76, 0.55);
+  box-shadow: 0 0 0 3px rgba(255, 138, 76, 0.1);
+}
+
+.task-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.task-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.task-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.calendar-month-label {
+  flex: 1;
+  text-align: center;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.calendar-nav-btn {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 10px;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.calendar-weekday {
+  text-align: center;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 4px 0;
+}
+
+.calendar-cell {
+  position: relative;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 2px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.calendar-cell.empty {
+  border-color: transparent;
+  background: transparent;
+  cursor: default;
+  pointer-events: none;
+}
+
+.calendar-cell.today {
+  border-color: rgba(255, 138, 76, 0.65);
+  color: #ffb078;
+}
+
+.calendar-cell.overdue {
+  border-color: rgba(255, 107, 129, 0.4);
+  background: rgba(255, 77, 109, 0.07);
+  color: #ffb3c0;
+}
+
+.calendar-cell.selected {
+  border-color: rgba(255, 138, 76, 0.85);
+  background: linear-gradient(135deg, rgba(255, 138, 76, 0.22), rgba(255, 77, 125, 0.16));
+  color: #fff;
+}
+
+.calendar-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 4px;
+}
+
+.calendar-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.calendar-cell.today .calendar-dots i {
+  background: #ff9a4d;
+}
+
+.calendar-cell.overdue .calendar-dots i {
+  background: #ff6b81;
+}
+
+.calendar-cell.selected .calendar-dots i {
+  background: #fff;
+}
+
+.calendar-day {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calendar-day-title {
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.calendar-day-empty {
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 12px 2px;
+}
+
+/* ---------- Saved chats search ---------- */
+
+.chats-search {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.chats-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: #0f141e;
+  color: var(--text);
+  outline: none;
+  font-size: 12.5px;
+}
+
+.chats-search input:focus {
+  border-color: rgba(255, 138, 76, 0.55);
+  box-shadow: 0 0 0 3px rgba(255, 138, 76, 0.1);
+}
+
+.chat-item-snippet {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Local backup ---------- */
+
+.backup-tools {
+  margin: 4px 0 16px;
+  padding: 12px 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.backup-heading {
+  font-weight: 750;
+  font-size: 12.5px;
+  margin-bottom: 5px;
+}
+
+.backup-tools .field-hint {
+  margin: 0 0 9px;
+}
+
+@media (max-width: 420px) {
+  .calendar-grid {
+    gap: 3px;
+  }
+
+  .calendar-cell {
+    min-height: 40px;
+    font-size: 11px;
+    border-radius: 9px;
+  }
+
+  .calendar-weekday {
+    font-size: 9px;
+  }
+}

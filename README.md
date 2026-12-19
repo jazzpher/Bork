@@ -34,7 +34,7 @@ Paste your API key and a model name. The key is stored only in this browser's `l
   - **Make a video presentation** — write a title and a script/narration (one scene per line) and choose seconds per scene. Bork records a captioned video in the browser: MP4 where the browser supports `MediaRecorder` MP4, otherwise WebM. Preview it in the panel before downloading. Narration plays with the browser voice during preview; the captions are baked into the video.
 - **Personal** — three tabs:
   - **Assistant** — planning and advice, plus **Plan my day with Bork**, which sends your open tasks to the assistant.
-  - **Tasks** — add tasks with an optional due date, priority (High/Medium/Low) and optional note. Open tasks sort by urgency, overdue tasks are highlighted, and **Plan my day with Bork** includes the dates, priorities and notes. Saved on this device.
+  - **Tasks** — add tasks with an optional due date, priority (High/Medium/Low) and optional note. Open tasks sort by urgency, overdue tasks are highlighted, and **Plan my day with Bork** includes the dates, priorities and notes. **Edit** changes a task's name, due date, priority or note in place. Switch **List / Calendar** to see tasks on a month grid: days with tasks show dots, days with open overdue tasks are marked, and tapping a day lists its tasks below so you can complete or edit them. Saved on this device.
   - **Notes** — create, edit and delete quick notes. Saved on this device.
 
 ## Composer and chat behaviour
@@ -45,10 +45,18 @@ Paste your API key and a model name. The key is stored only in this browser's `l
 - The paperclip attaches **images, text files and PDFs**. Attachment chips appear above the input and can be removed before sending. Text and PDF contents are added to the model context when available; attached images preview inside the sent message.
 - While a reply streams, the send button becomes **Stop**; stopping keeps the partial response.
 - **New chat** starts a fresh conversation in the current mode; **Saved chats** lists that mode's conversations so you can switch, rename or delete them.
+- **Saved chats** has a search box that filters the current mode's conversations by title and message text, shows a snippet around the match and clears with one tap.
 - Each mode keeps its own saved conversations, stored in `localStorage`. The first message names a new conversation automatically; rename it any time.
 - **Settings → Assistant memory** stores a few facts or preferences (one per line) and includes them automatically in new chats for every mode. They can be added, edited or cleared there.
 - Error replies aren't sent back as conversation context.
 - Full conversation history is trimmed (last 24 messages / about 28k characters) before each request.
+
+## Backup and restore
+
+Open **Settings → Local backup** to keep your data safe:
+
+- **Export backup** downloads one JSON file (`bork-backup-YYYY-MM-DD.json`) with your chats, tasks, notes, decisions, memory and settings. It includes your API key, so keep the file private.
+- **Import backup** reads a Bork backup file, checks it, asks before replacing everything on this device, then restores it and reloads. Restoring replaces all chats, tasks, notes, decisions, memory and settings; damaged or unsupported files show an error and leave your data untouched.
 
 ## Files
 
@@ -66,6 +74,7 @@ PDF and Office libraries load from jsDelivr (`pdfjs-dist`, `docx`, `xlsx`, `pptx
 ## Privacy and limits
 
 - Chats, attachments, decisions, memory, tasks, notes and settings are stored only in this browser (`bork.*` keys in `localStorage`). Large attached images are resized before being stored.
+- Exported backups contain your API key in plain text; anyone with the file can use it. Keep backups private and delete old ones you no longer need.
 - **Clear all data** in Settings removes all Bork keys from this browser.
 - Demo mode is offline and produces sample responses — it is not a real model.
 - Voice input needs browser speech recognition support and microphone permission. Depending on the browser, speech audio may be processed by its speech service; Bork doesn't store audio. Unsupported browsers show a message.

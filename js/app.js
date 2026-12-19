@@ -59,7 +59,8 @@
     video: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>',
     send: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
     stop: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
-    trash: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>'
+    trash: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
+    edit: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>'
   };
 
   /* ---------- System prompts ---------- */
@@ -188,8 +189,7 @@
 
   /* ---------- State loading ---------- */
 
-  function loadSettings() {
-    var raw = loadJSON(LS.settings, null);
+  function sanitizeBackupSettings(raw) {
     var out = { provider: 'demo', apiKey: '', model: '', docsType: 'docx' };
     if (raw && typeof raw === 'object') {
       if (raw.provider && PROVIDERS[raw.provider]) out.provider = raw.provider;
@@ -199,6 +199,10 @@
     }
     if (out.provider !== 'demo' && !out.model) out.model = PROVIDERS[out.provider].defaultModel || '';
     return out;
+  }
+
+  function loadSettings() {
+    return sanitizeBackupSettings(loadJSON(LS.settings, null));
   }
 
   function sanitizeAttachment(att) {
@@ -268,8 +272,7 @@
     return s || 'New chat';
   }
 
-  function loadChats() {
-    var raw = loadJSON(LS.chats, null);
+  function sanitizeChatStore(raw) {
     var out = {};
     MODE_ORDER.forEach(function (mode) {
       var box = { conversations: [], activeId: null };
@@ -321,6 +324,10 @@
       out[mode] = box;
     });
     return out;
+  }
+
+  function loadChats() {
+    return sanitizeChatStore(loadJSON(LS.chats, null));
   }
 
   function getActiveConversation(mode) {
@@ -449,17 +456,16 @@
     });
   }
 
-  function loadTasks() {
-    var raw = loadJSON(LS.tasks, []);
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(function (t) {
+  function sanitizeBackupTasks(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (t) {
       return t && typeof t.text === 'string' && t.text.trim();
     }).map(function (t) {
       return {
-        id: t.id || uid(),
+        id: typeof t.id === 'string' && t.id ? t.id : uid(),
         text: t.text,
         done: !!t.done,
-        createdAt: t.createdAt || Date.now(),
+        createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
         dueDate: normalizeDueDate(t.dueDate),
         priority: normalizePriority(t.priority),
         note: typeof t.note === 'string' ? t.note.trim().slice(0, 300) : ''
@@ -467,19 +473,26 @@
     });
   }
 
-  function loadNotes() {
-    var raw = loadJSON(LS.notes, []);
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(function (n) {
+  function loadTasks() {
+    return sanitizeBackupTasks(loadJSON(LS.tasks, []));
+  }
+
+  function sanitizeBackupNotes(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (n) {
       return n && (typeof n.body === 'string' || typeof n.title === 'string');
     }).map(function (n) {
       return {
-        id: n.id || uid(),
+        id: typeof n.id === 'string' && n.id ? n.id : uid(),
         title: typeof n.title === 'string' ? n.title : '',
         body: typeof n.body === 'string' ? n.body : '',
-        updatedAt: n.updatedAt || Date.now()
+        updatedAt: typeof n.updatedAt === 'number' ? n.updatedAt : Date.now()
       };
     });
+  }
+
+  function loadNotes() {
+    return sanitizeBackupNotes(loadJSON(LS.notes, []));
   }
 
   function splitChoiceLines(value) {
@@ -490,31 +503,37 @@
     return value.split(/\r?\n+/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 12);
   }
 
-  function loadDecisions() {
-    var raw = loadJSON(LS.decisions, []);
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(function (d) {
+  function sanitizeBackupDecisions(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (d) {
       return d && typeof d.title === 'string' && d.title.trim();
     }).map(function (d) {
       return {
-        id: d.id || uid(),
+        id: typeof d.id === 'string' && d.id ? d.id : uid(),
         title: d.title.trim().slice(0, 160),
         options: splitChoiceLines(d.options),
         criteria: splitChoiceLines(d.criteria),
-        createdAt: d.createdAt || Date.now(),
-        updatedAt: d.updatedAt || Date.now()
+        createdAt: typeof d.createdAt === 'number' ? d.createdAt : Date.now(),
+        updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : Date.now()
       };
     });
   }
 
-  function loadMemory() {
-    var raw = loadJSON(LS.memory, []);
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(function (m) {
+  function loadDecisions() {
+    return sanitizeBackupDecisions(loadJSON(LS.decisions, []));
+  }
+
+  function sanitizeBackupMemory(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (m) {
       return typeof m === 'string' && m.trim();
     }).map(function (m) {
       return m.trim().slice(0, 240);
     }).slice(0, 40);
+  }
+
+  function loadMemory() {
+    return sanitizeBackupMemory(loadJSON(LS.memory, []));
   }
 
   function saveDecisions() {
@@ -599,8 +618,18 @@
   var videoNote = $('videoNote');
   var memoryInput = $('memoryInput');
   var clearMemoryBtn = $('clearMemoryBtn');
+  var chatSearchInput = $('chatSearchInput');
+  var clearChatSearchBtn = $('clearChatSearchBtn');
+  var calendarMonthLabel = $('calendarMonthLabel');
+  var calendarGrid = $('calendarGrid');
+  var calendarDay = $('calendarDay');
+  var backupFileInput = $('backupFileInput');
 
   var editingNoteId = null;
+  var editingTaskId = null;
+  var taskViewMode = 'list';
+  var calendarMonth = startOfMonth(new Date());
+  var selectedCalendarDate = todayISO();
   var toastTimer = null;
 
   /* ---------- Toast ---------- */
@@ -2258,6 +2287,7 @@
   }
 
   function openChats() {
+    if (chatSearchInput) chatSearchInput.value = '';
     renderChatsList();
     openModal(chatsModal);
   }
@@ -2266,10 +2296,43 @@
     closeModal(chatsModal);
   }
 
+  function makeChatSnippet(text, query) {
+    var raw = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!raw || !query) return '';
+    var idx = raw.toLowerCase().indexOf(query.toLowerCase());
+    if (idx === -1) return '';
+    var start = Math.max(0, idx - 36);
+    var end = Math.min(raw.length, idx + query.length + 48);
+    return (start > 0 ? '…' : '') + raw.slice(start, end) + (end < raw.length ? '…' : '');
+  }
+
+  function matchConversationSearch(conv, query) {
+    if (!query) return { match: true, snippet: '', titleMatch: false, matchedMessages: 0 };
+    var q = query.toLowerCase();
+    var titleMatch = String(conv.title || '').toLowerCase().indexOf(q) !== -1;
+    var matched = 0;
+    var snippet = '';
+    var messages = conv.messages || [];
+    for (var i = 0; i < messages.length; i++) {
+      var content = typeof messages[i].content === 'string' ? messages[i].content : '';
+      if (content.toLowerCase().indexOf(q) === -1) continue;
+      matched++;
+      if (!snippet) snippet = makeChatSnippet(content, query);
+    }
+    return {
+      match: titleMatch || matched > 0,
+      snippet: snippet,
+      titleMatch: titleMatch,
+      matchedMessages: matched
+    };
+  }
+
   function renderChatsList() {
     var mode = state.mode;
     var box = state.chats[mode];
     if (!chatsList || !chatsSubtitle) return;
+    var query = chatSearchInput ? chatSearchInput.value.trim() : '';
+    if (clearChatSearchBtn) clearChatSearchBtn.hidden = !query;
     chatsSubtitle.textContent = MODES[mode].label + ' mode — saved only on this device.';
     chatsList.innerHTML = '';
     if (!box || !box.conversations.length) {
@@ -2282,7 +2345,21 @@
       if (aActive !== bActive) return aActive ? -1 : 1;
       return (b.updatedAt || 0) - (a.updatedAt || 0);
     });
+    var results = [];
     convs.forEach(function (conv) {
+      var info = matchConversationSearch(conv, query);
+      if (info.match) results.push({ conv: conv, info: info });
+    });
+    if (!results.length) {
+      var noRes = document.createElement('div');
+      noRes.className = 'empty-list chats-empty';
+      noRes.textContent = 'No chats match "' + query + '" in this mode.';
+      chatsList.appendChild(noRes);
+      return;
+    }
+    results.forEach(function (entry) {
+      var conv = entry.conv;
+      var info = entry.info;
       var isActive = conv.id === box.activeId;
       var item = document.createElement('div');
       item.className = 'chat-item' + (isActive ? ' active' : '');
@@ -2304,6 +2381,12 @@
       meta.textContent = parts.join(' · ');
       main.appendChild(title);
       main.appendChild(meta);
+      if (info.snippet) {
+        var snippetEl = document.createElement('span');
+        snippetEl.className = 'chat-item-snippet';
+        snippetEl.textContent = info.snippet;
+        main.appendChild(snippetEl);
+      }
       main.addEventListener('click', function () {
         selectConversation(mode, conv.id);
       });
@@ -3125,6 +3208,11 @@
     state.autoChoice = 'auto';
     state.autoLast = '';
     editingDecisionId = null;
+    editingTaskId = null;
+    taskViewMode = 'list';
+    calendarMonth = startOfMonth(new Date());
+    selectedCalendarDate = todayISO();
+    if (chatSearchInput) chatSearchInput.value = '';
     try {
       localStorage.removeItem(LS.settings);
       localStorage.removeItem(LS.chats);
@@ -3141,11 +3229,399 @@
     toast('All data cleared');
   }
 
+  function exportBackup() {
+    var payload = {
+      app: 'Bork',
+      kind: 'bork-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        settings: {
+          provider: state.settings.provider,
+          apiKey: state.settings.apiKey,
+          model: state.settings.model,
+          docsType: state.settings.docsType
+        },
+        chats: state.chats,
+        tasks: state.tasks,
+        notes: state.notes,
+        decisions: state.decisions,
+        memory: state.memory
+      }
+    };
+    EX.downloadText(JSON.stringify(payload, null, 2), 'bork-backup-' + todayISO() + '.json', 'application/json;charset=utf-8');
+    toast('Backup exported');
+  }
+
+  function normalizeBackup(parsed) {
+    if (!parsed || typeof parsed !== 'object') throw new Error('That file isn\'t a valid Bork backup.');
+    if (parsed.kind !== 'bork-backup' || parsed.version !== 1) throw new Error('That file isn\'t a supported Bork backup.');
+    var data = parsed.data;
+    if (!data || typeof data !== 'object') throw new Error('The backup is missing its data.');
+    if (!data.settings || typeof data.settings !== 'object' ||
+        !data.chats || typeof data.chats !== 'object' ||
+        !Array.isArray(data.tasks) || !Array.isArray(data.notes) ||
+        !Array.isArray(data.decisions) || !Array.isArray(data.memory)) {
+      throw new Error('The backup is incomplete or damaged.');
+    }
+    return {
+      settings: sanitizeBackupSettings(data.settings),
+      chats: sanitizeChatStore(data.chats),
+      tasks: sanitizeBackupTasks(data.tasks),
+      notes: sanitizeBackupNotes(data.notes),
+      decisions: sanitizeBackupDecisions(data.decisions),
+      memory: sanitizeBackupMemory(data.memory)
+    };
+  }
+
+  async function importBackupFile(file) {
+    if (!file) return;
+    try {
+      var text = await readFileAsText(file);
+      var parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch (e) {
+        throw new Error('That file isn\'t valid JSON.');
+      }
+      var data = normalizeBackup(parsed);
+      if (!window.confirm('Replace all chats, tasks, notes, decisions, memory and settings on this device with this backup? This cannot be undone.')) return;
+      state.settings = data.settings;
+      state.chats = data.chats;
+      state.tasks = data.tasks;
+      state.notes = data.notes;
+      state.decisions = data.decisions;
+      state.memory = data.memory;
+      editingDecisionId = null;
+      editingTaskId = null;
+      taskViewMode = 'list';
+      calendarMonth = startOfMonth(new Date());
+      selectedCalendarDate = todayISO();
+      saveSettings();
+      saveChats();
+      saveTasks();
+      saveNotes();
+      saveDecisions();
+      saveMemory();
+      clearPendingAttachments();
+      closeNoteEditor();
+      closeModal(chatsModal);
+      closeSettings();
+      toast('Backup restored — reloading…');
+      setTimeout(function () { window.location.reload(); }, 400);
+    } catch (err) {
+      toast((err && err.message) ? err.message : 'Could not import this backup.');
+    }
+  }
+
   /* ---------- Tasks ---------- */
+
+  function pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function calendarDateStamp(year, month, day) {
+    return year + '-' + pad2(month + 1) + '-' + pad2(day);
+  }
+
+  function parseCalendarDate(iso) {
+    var parts = String(iso || '').split('-');
+    if (parts.length !== 3) return null;
+    var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function startOfMonth(date) {
+    var d = date || new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  }
+
+  function setTaskView(view) {
+    if (view !== 'list' && view !== 'calendar') return;
+    if (taskViewMode === view) return;
+    editingTaskId = null;
+    taskViewMode = view;
+    renderTasks();
+  }
+
+  function changeCalendarMonth(delta) {
+    editingTaskId = null;
+    calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + delta, 1);
+    var today = todayISO();
+    var todayDate = parseCalendarDate(today);
+    if (todayDate && todayDate.getFullYear() === calendarMonth.getFullYear() && todayDate.getMonth() === calendarMonth.getMonth()) {
+      selectedCalendarDate = today;
+    } else {
+      selectedCalendarDate = calendarDateStamp(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
+    }
+    renderTasks();
+  }
+
+  function focusTaskEditInput() {
+    var container = taskViewMode === 'calendar' ? calendarDay : $('taskList');
+    if (!container) return;
+    var input = container.querySelector('.task-edit-input');
+    if (!input) return;
+    try {
+      input.focus();
+      input.select();
+    } catch (e) {}
+  }
+
+  function makeTaskEditRow(task) {
+    var li = document.createElement('li');
+    li.className = 'task-item editing';
+    li.innerHTML =
+      '<form class="task-edit-form">' +
+      '<input class="task-edit-input" type="text" maxlength="200" aria-label="Task name" autocomplete="off">' +
+      '<div class="task-edit-grid">' +
+      '<label class="task-field"><span class="task-field-label">Due date (optional)</span><input class="task-edit-due" type="date"></label>' +
+      '<label class="task-field"><span class="task-field-label">Priority</span><select class="task-edit-priority"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>' +
+      '<label class="task-field task-field-note"><span class="task-field-label">Note (optional)</span><input class="task-edit-note" type="text" maxlength="300" placeholder="Details, context…" autocomplete="off"></label>' +
+      '</div>' +
+      '<div class="task-edit-actions"><button type="submit" class="btn small primary">Save</button><button type="button" class="btn small ghost task-edit-cancel">Cancel</button></div>' +
+      '</form>';
+    var form = li.querySelector('form');
+    var textEl = li.querySelector('.task-edit-input');
+    var dueEl = li.querySelector('.task-edit-due');
+    var priEl = li.querySelector('.task-edit-priority');
+    var noteEl = li.querySelector('.task-edit-note');
+    textEl.value = task.text || '';
+    dueEl.value = task.dueDate || '';
+    priEl.value = normalizePriority(task.priority);
+    noteEl.value = task.note || '';
+
+    function cancel() {
+      editingTaskId = null;
+      renderTasks();
+    }
+
+    li.querySelector('.task-edit-cancel').addEventListener('click', cancel);
+    form.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancel();
+      }
+    });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var value = textEl.value.trim();
+      if (!value) {
+        toast('Add a task name');
+        try { textEl.focus(); } catch (err) {}
+        return;
+      }
+      task.text = value.slice(0, 200);
+      task.dueDate = normalizeDueDate(dueEl.value);
+      task.priority = normalizePriority(priEl.value);
+      task.note = noteEl.value.trim().slice(0, 300);
+      editingTaskId = null;
+      saveTasks();
+      renderTasks();
+      toast('Task updated');
+    });
+    return li;
+  }
+
+  function makeTaskItemElement(task, today) {
+    if (editingTaskId === task.id) return makeTaskEditRow(task);
+    var priority = normalizePriority(task.priority);
+    var dueState = task.done ? '' : taskDueState(task, today);
+    var li = document.createElement('li');
+    li.className = 'task-item priority-' + priority
+      + (task.done ? ' done' : '')
+      + (dueState === 'overdue' ? ' overdue' : '');
+
+    var cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!task.done;
+    cb.setAttribute('aria-label', (task.done ? 'Mark as not done: ' : 'Mark as done: ') + task.text);
+    cb.addEventListener('change', function () {
+      task.done = cb.checked;
+      saveTasks();
+      renderTasks();
+    });
+
+    var body = document.createElement('div');
+    body.className = 'task-body';
+
+    var textEl = document.createElement('span');
+    textEl.className = 'task-text';
+    textEl.textContent = task.text;
+    body.appendChild(textEl);
+
+    var meta = document.createElement('div');
+    meta.className = 'task-meta';
+
+    var pChip = document.createElement('span');
+    pChip.className = 'task-chip task-chip-priority priority-' + priority;
+    pChip.textContent = priorityLabel(priority) + ' priority';
+    meta.appendChild(pChip);
+
+    if (task.dueDate) {
+      var dueChip = document.createElement('span');
+      dueChip.className = 'task-chip task-chip-due'
+        + (!task.done && dueState === 'overdue' ? ' overdue' : '')
+        + (!task.done && dueState === 'today' ? ' today' : '');
+      if (!task.done && dueState === 'overdue') {
+        dueChip.textContent = 'Overdue · ' + formatTaskDue(task.dueDate);
+      } else if (!task.done && dueState === 'today') {
+        dueChip.textContent = 'Due today';
+      } else {
+        dueChip.textContent = 'Due ' + formatTaskDue(task.dueDate);
+      }
+      meta.appendChild(dueChip);
+    }
+
+    body.appendChild(meta);
+
+    if (task.note) {
+      var noteEl = document.createElement('p');
+      noteEl.className = 'task-note';
+      noteEl.textContent = task.note;
+      body.appendChild(noteEl);
+    }
+
+    var actions = document.createElement('div');
+    actions.className = 'task-row-actions';
+
+    var edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'task-edit';
+    edit.setAttribute('aria-label', 'Edit task: ' + task.text);
+    edit.innerHTML = ICONS.edit;
+    edit.addEventListener('click', function () {
+      editingTaskId = task.id;
+      renderTasks();
+    });
+
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'task-del';
+    del.setAttribute('aria-label', 'Delete task: ' + task.text);
+    del.innerHTML = ICONS.trash;
+    del.addEventListener('click', function () {
+      state.tasks = state.tasks.filter(function (t) { return t.id !== task.id; });
+      if (editingTaskId === task.id) editingTaskId = null;
+      saveTasks();
+      renderTasks();
+    });
+
+    actions.appendChild(edit);
+    actions.appendChild(del);
+    li.appendChild(cb);
+    li.appendChild(body);
+    li.appendChild(actions);
+    return li;
+  }
+
+  function renderTaskCalendar(today) {
+    if (!calendarGrid || !calendarDay || !calendarMonthLabel) return;
+    var year = calendarMonth.getFullYear();
+    var month = calendarMonth.getMonth();
+    calendarMonthLabel.textContent = calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+
+    var byDate = {};
+    state.tasks.forEach(function (task) {
+      if (!task.dueDate) return;
+      if (!byDate[task.dueDate]) byDate[task.dueDate] = [];
+      byDate[task.dueDate].push(task);
+    });
+
+    calendarGrid.innerHTML = '';
+    ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].forEach(function (name) {
+      var wd = document.createElement('div');
+      wd.className = 'calendar-weekday';
+      wd.textContent = name;
+      calendarGrid.appendChild(wd);
+    });
+
+    var firstDay = new Date(year, month, 1).getDay();
+    var daysInMonth = new Date(year, month + 1, 0).getDate();
+    var totalSlots = Math.ceil((firstDay + daysInMonth) / 7) * 7;
+    var i;
+    for (i = 0; i < firstDay; i++) {
+      var blank = document.createElement('div');
+      blank.className = 'calendar-cell empty';
+      blank.setAttribute('aria-hidden', 'true');
+      calendarGrid.appendChild(blank);
+    }
+    for (var day = 1; day <= daysInMonth; day++) {
+      (function (dayNum) {
+        var dateKey = calendarDateStamp(year, month, dayNum);
+        var dayTasks = byDate[dateKey] || [];
+        var openOnDay = dayTasks.filter(function (t) { return !t.done; });
+        var overdueTasks = openOnDay.filter(function (t) { return dateKey < today; });
+        var cell = document.createElement('button');
+        cell.type = 'button';
+        var cls = 'calendar-cell';
+        if (dateKey === today) cls += ' today';
+        if (overdueTasks.length) cls += ' overdue';
+        if (dateKey === selectedCalendarDate) cls += ' selected';
+        if (dayTasks.length) cls += ' has-tasks';
+        cell.className = cls;
+        cell.dataset.date = dateKey;
+        var num = document.createElement('span');
+        num.className = 'calendar-day-num';
+        num.textContent = String(dayNum);
+        cell.appendChild(num);
+        if (dayTasks.length) {
+          var dots = document.createElement('span');
+          dots.className = 'calendar-dots';
+          var dotCount = Math.min(3, dayTasks.length);
+          for (var d = 0; d < dotCount; d++) dots.appendChild(document.createElement('i'));
+          cell.appendChild(dots);
+        }
+        var labelBits = [calendarMonth.toLocaleDateString(undefined, { month: 'long' }) + ' ' + dayNum];
+        if (dayTasks.length) labelBits.push(dayTasks.length + (dayTasks.length === 1 ? ' task' : ' tasks'));
+        if (dateKey === today) labelBits.push('today');
+        if (overdueTasks.length) labelBits.push(overdueTasks.length + ' overdue');
+        cell.setAttribute('aria-label', labelBits.join(', '));
+        cell.addEventListener('click', function () {
+          editingTaskId = null;
+          selectedCalendarDate = dateKey;
+          renderTaskCalendar(today);
+        });
+        calendarGrid.appendChild(cell);
+      })(day);
+    }
+    var remaining = totalSlots - firstDay - daysInMonth;
+    for (i = 0; i < remaining; i++) {
+      var endBlank = document.createElement('div');
+      endBlank.className = 'calendar-cell empty';
+      endBlank.setAttribute('aria-hidden', 'true');
+      calendarGrid.appendChild(endBlank);
+    }
+
+    calendarDay.innerHTML = '';
+    var selectedDate = parseCalendarDate(selectedCalendarDate) || new Date(year, month, 1);
+    var dayTitle = document.createElement('div');
+    dayTitle.className = 'calendar-day-title';
+    dayTitle.textContent = selectedDate.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    calendarDay.appendChild(dayTitle);
+    var selectedTasks = sortTasksForDisplay(byDate[selectedCalendarDate] || [], today);
+    if (!selectedTasks.length) {
+      var emptyDay = document.createElement('div');
+      emptyDay.className = 'calendar-day-empty';
+      emptyDay.textContent = state.tasks.length ? 'No tasks due this day.' : 'No tasks yet — switch to List to add one.';
+      calendarDay.appendChild(emptyDay);
+    } else {
+      var dayList = document.createElement('ul');
+      dayList.className = 'task-list';
+      selectedTasks.forEach(function (task) {
+        dayList.appendChild(makeTaskItemElement(task, today));
+      });
+      calendarDay.appendChild(dayList);
+    }
+    focusTaskEditInput();
+  }
 
   function renderTasks() {
     var list = $('taskList');
     var summary = $('tasksSummary');
+    var taskForm = $('taskForm');
+    var taskCalendar = $('taskCalendar');
     var today = todayISO();
     var doneCount = 0;
     var overdueCount = 0;
@@ -3159,93 +3635,46 @@
       }
     });
 
-    if (!state.tasks.length) {
-      list.innerHTML = '<li class="empty-list">No tasks yet. Add one above and I\'ll help you plan around it.</li>';
-      summary.textContent = 'Nothing here yet.';
-    } else {
-      summary.textContent = doneCount + ' of ' + state.tasks.length + ' done' + (overdueCount ? ' · ' + overdueCount + ' overdue' : '');
-      list.innerHTML = '';
-      var ordered = sortTasksForDisplay(state.tasks, today);
-      ordered.forEach(function (task) {
-        var priority = normalizePriority(task.priority);
-        var dueState = task.done ? '' : taskDueState(task, today);
-        var li = document.createElement('li');
-        li.className = 'task-item priority-' + priority
-          + (task.done ? ' done' : '')
-          + (dueState === 'overdue' ? ' overdue' : '');
-
-        var cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = !!task.done;
-        cb.setAttribute('aria-label', (task.done ? 'Mark as not done: ' : 'Mark as done: ') + task.text);
-        cb.addEventListener('change', function () {
-          task.done = cb.checked;
-          saveTasks();
-          renderTasks();
-        });
-
-        var body = document.createElement('div');
-        body.className = 'task-body';
-
-        var textEl = document.createElement('span');
-        textEl.className = 'task-text';
-        textEl.textContent = task.text;
-        body.appendChild(textEl);
-
-        var meta = document.createElement('div');
-        meta.className = 'task-meta';
-
-        var pChip = document.createElement('span');
-        pChip.className = 'task-chip task-chip-priority priority-' + priority;
-        pChip.textContent = priorityLabel(priority) + ' priority';
-        meta.appendChild(pChip);
-
-        if (task.dueDate) {
-          var dueChip = document.createElement('span');
-          dueChip.className = 'task-chip task-chip-due'
-            + (!task.done && dueState === 'overdue' ? ' overdue' : '')
-            + (!task.done && dueState === 'today' ? ' today' : '');
-          if (!task.done && dueState === 'overdue') {
-            dueChip.textContent = 'Overdue · ' + formatTaskDue(task.dueDate);
-          } else if (!task.done && dueState === 'today') {
-            dueChip.textContent = 'Due today';
-          } else {
-            dueChip.textContent = 'Due ' + formatTaskDue(task.dueDate);
-          }
-          meta.appendChild(dueChip);
-        }
-
-        body.appendChild(meta);
-
-        if (task.note) {
-          var noteEl = document.createElement('p');
-          noteEl.className = 'task-note';
-          noteEl.textContent = task.note;
-          body.appendChild(noteEl);
-        }
-
-        var del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'task-del';
-        del.setAttribute('aria-label', 'Delete task: ' + task.text);
-        del.innerHTML = ICONS.trash;
-        del.addEventListener('click', function () {
-          state.tasks = state.tasks.filter(function (t) { return t.id !== task.id; });
-          saveTasks();
-          renderTasks();
-        });
-
-        li.appendChild(cb);
-        li.appendChild(body);
-        li.appendChild(del);
-        list.appendChild(li);
-      });
+    if (summary) {
+      if (!state.tasks.length) summary.textContent = 'Nothing here yet.';
+      else summary.textContent = doneCount + ' of ' + state.tasks.length + ' done' + (overdueCount ? ' · ' + overdueCount + ' overdue' : '');
     }
+
+    var showCalendar = taskViewMode === 'calendar';
+    if (taskForm) taskForm.hidden = showCalendar;
+    if (list) list.hidden = showCalendar;
+    if (taskCalendar) taskCalendar.hidden = !showCalendar;
 
     var clearBtn = $('clearDoneBtn');
     var planBtn = $('planDayBtn');
-    if (clearBtn) clearBtn.disabled = doneCount === 0;
-    if (planBtn) planBtn.disabled = !hasOpen;
+    if (clearBtn) {
+      clearBtn.hidden = showCalendar;
+      clearBtn.disabled = doneCount === 0;
+    }
+    if (planBtn) {
+      planBtn.hidden = showCalendar;
+      planBtn.disabled = !hasOpen;
+    }
+    document.querySelectorAll('#taskViewToggle [data-task-view]').forEach(function (btn) {
+      var on = btn.dataset.taskView === taskViewMode;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+
+    if (showCalendar) {
+      renderTaskCalendar(today);
+      return;
+    }
+    if (!state.tasks.length) {
+      list.innerHTML = '<li class="empty-list">No tasks yet. Add one above and I\'ll help you plan around it.</li>';
+    } else {
+      list.innerHTML = '';
+      var ordered = sortTasksForDisplay(state.tasks, today);
+      ordered.forEach(function (task) {
+        list.appendChild(makeTaskItemElement(task, today));
+      });
+    }
+    focusTaskEditInput();
   }
 
   function planMyDay() {
@@ -3410,6 +3839,26 @@
       btn.addEventListener('click', function () { setPersonalTab(btn.dataset.ptab); });
     });
 
+    document.querySelectorAll('#taskViewToggle [data-task-view]').forEach(function (btn) {
+      btn.addEventListener('click', function () { setTaskView(btn.dataset.taskView); });
+    });
+    if ($('calendarPrevBtn')) {
+      $('calendarPrevBtn').addEventListener('click', function () { changeCalendarMonth(-1); });
+    }
+    if ($('calendarNextBtn')) {
+      $('calendarNextBtn').addEventListener('click', function () { changeCalendarMonth(1); });
+    }
+    if (chatSearchInput) chatSearchInput.addEventListener('input', renderChatsList);
+    if (clearChatSearchBtn) {
+      clearChatSearchBtn.addEventListener('click', function () {
+        if (chatSearchInput) {
+          chatSearchInput.value = '';
+          try { chatSearchInput.focus(); } catch (e) {}
+        }
+        renderChatsList();
+      });
+    }
+
     attachBtn.addEventListener('click', function () {
       if (state.streaming) return;
       fileInput.click();
@@ -3479,6 +3928,7 @@
 
     $('clearDoneBtn').addEventListener('click', function () {
       state.tasks = state.tasks.filter(function (t) { return !t.done; });
+      if (editingTaskId && !state.tasks.some(function (t) { return t.id === editingTaskId; })) editingTaskId = null;
       saveTasks();
       renderTasks();
     });
@@ -3538,6 +3988,21 @@
       apiKeyInput.type = show ? 'text' : 'password';
       toggleKeyBtn.textContent = show ? 'Hide' : 'Show';
     });
+
+    if ($('exportBackupBtn')) $('exportBackupBtn').addEventListener('click', exportBackup);
+    if ($('importBackupBtn')) {
+      $('importBackupBtn').addEventListener('click', function () {
+        if (backupFileInput) backupFileInput.click();
+      });
+    }
+    if (backupFileInput) {
+      backupFileInput.addEventListener('change', function () {
+        var files = backupFileInput.files ? Array.prototype.slice.call(backupFileInput.files) : [];
+        backupFileInput.value = '';
+        if (!files.length) return;
+        importBackupFile(files[0]);
+      });
+    }
 
     $('saveSettingsBtn').addEventListener('click', saveSettingsFromForm);
     $('cancelSettingsBtn').addEventListener('click', closeSettings);

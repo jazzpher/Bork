@@ -250,6 +250,10 @@
               <p id="tasksSummary" class="panel-sub">Nothing here yet.</p>
             </div>
             <div class="panel-actions">
+              <div class="view-toggle" id="taskViewToggle" role="group" aria-label="Tasks view">
+                <button type="button" class="view-toggle-btn active" data-task-view="list" aria-pressed="true">List</button>
+                <button type="button" class="view-toggle-btn" data-task-view="calendar" aria-pressed="false">Calendar</button>
+              </div>
               <button type="button" id="planDayBtn" class="btn small primary">Plan my day with Bork</button>
               <button type="button" id="clearDoneBtn" class="btn small ghost">Clear done</button>
             </div>
@@ -278,6 +282,19 @@
               </label>
             </div>
           </form>
+          <div id="taskCalendar" class="task-calendar" hidden>
+            <div class="calendar-head">
+              <button type="button" id="calendarPrevBtn" class="icon-btn calendar-nav-btn" aria-label="Previous month">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <div id="calendarMonthLabel" class="calendar-month-label"></div>
+              <button type="button" id="calendarNextBtn" class="icon-btn calendar-nav-btn" aria-label="Next month">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+            <div id="calendarGrid" class="calendar-grid"></div>
+            <div id="calendarDay" class="calendar-day"></div>
+          </div>
           <ul id="taskList" class="task-list"></ul>
         </div>
       </section>
@@ -344,6 +361,15 @@
             <button type="button" id="clearMemoryBtn" class="btn small ghost">Clear</button>
           </div>
         </div>
+        <div class="backup-tools">
+          <div class="backup-heading">Local backup</div>
+          <p class="field-hint">One JSON file with chats, tasks, notes, decisions, memory and settings — including your API key. Keep it private.</p>
+          <div class="helper-actions">
+            <button type="button" id="exportBackupBtn" class="btn small ghost">Export backup</button>
+            <button type="button" id="importBackupBtn" class="btn small ghost">Import backup</button>
+            <input type="file" id="backupFileInput" accept="application/json,.json" hidden>
+          </div>
+        </div>
         <p class="form-error" id="settingsError" hidden></p>
         <div class="privacy-note">Your key stays in this browser and goes straight to the provider you pick. Bork has no server of its own.</div>
         <button type="button" id="clearDataBtn" class="btn small danger">Clear all data</button>
@@ -369,6 +395,10 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           New chat
         </button>
+        <div class="chats-search">
+          <input id="chatSearchInput" type="search" placeholder="Search titles and messages…" aria-label="Search saved chats" autocomplete="off">
+          <button type="button" id="clearChatSearchBtn" class="btn small ghost" hidden>Clear</button>
+        </div>
         <div id="chatsList" class="chats-list"></div>
       </div>
     </div>
