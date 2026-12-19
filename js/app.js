@@ -10,7 +10,9 @@
     settings: 'bork.settings.v1',
     chats: 'bork.chats.v1',
     tasks: 'bork.tasks.v1',
-    notes: 'bork.notes.v1'
+    notes: 'bork.notes.v1',
+    decisions: 'bork.decisions.v1',
+    memory: 'bork.memory.v1'
   };
 
   var MAX_ATTACH_TEXT = 12000;
@@ -51,6 +53,10 @@
     docs: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
     design: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>',
     personal: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+    auto: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><line x1="19" y1="3" x2="19" y2="7"/><line x1="17" y1="5" x2="21" y2="5"/></svg>',
+    letter: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22 6 12 13 2 6"/></svg>',
+    decision: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="3" x2="12" y2="21"/><line x1="5" y1="6" x2="19" y2="6"/><path d="M5 6l-3 7h6z"/><path d="M19 6l-3 7h6z"/></svg>',
+    video: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>',
     send: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
     stop: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
     trash: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>'
@@ -66,6 +72,12 @@
 
   var PERSONAL_SYSTEM = `You are Bork in Personal mode — a warm, practical daily assistant. Help with to-do lists, planning, habits, reminders, notes, decisions and everyday life admin. Be encouraging but realistic. Keep answers short and actionable: prefer checklists, timelines and clear next steps. If the user shares tasks, help them prioritise. Reply in the user's language (including Taglish or Filipino).`;
 
+  var LETTER_SYSTEM = `You are Bork's Letter writer. Write a complete, polished formal letter or follow-up message from the details provided. Output only the finished letter in Markdown — include a subject line when appropriate, a greeting, concise body paragraphs, and a closing with a signature placeholder if no name is given. Keep the tone professional, clear and natural. Do not add commentary before or after the letter. Reply in the user's language (including Taglish or Filipino).`;
+
+  var DECISION_SYSTEM = `You are Bork in Decision mode — a clear, practical thinking partner. Help the user compare options against what matters, weigh tradeoffs honestly, and recommend a direction with reasons. Be decisive when the information is enough; say what is missing when it is not. Give a short comparison, a clear recommendation, and one concrete next step. Reply in the user's language (including Taglish or Filipino).`;
+
+  var VIDEO_SYSTEM = `You are Bork in Video review mode — a sharp, constructive video reviewer. When given a transcript, timestamps, a video file's metadata or a link, summarize what the video covers, point out key moments with timestamps only when the source provides them, and give clear feedback on what works and what to improve. If you cannot access a video file or link's content, say so plainly and ask for a transcript or the video file instead of inventing details. Reply in the user's language (including Taglish or Filipino).`;
+
   function docsSystem(docsType) {
     var base = 'You are Bork in Docs mode — a professional writer and document specialist. Create clear, well-structured, ready-to-use documents. Reply in the user\'s language (including Taglish or Filipino).';
     if (docsType === 'pptx') {
@@ -79,7 +91,7 @@
 
   /* ---------- Modes ---------- */
 
-  var MODE_ORDER = ['general', 'code', 'docs', 'design', 'personal'];
+  var MODE_ORDER = ['general', 'auto', 'code', 'docs', 'letter', 'design', 'decision', 'video', 'personal'];
 
   var MODES = {
     general: {
@@ -90,6 +102,16 @@
       emptyTitle: "Hey, I'm Bork.",
       emptyText: 'One assistant for everything: questions, writing, code, documents, design and daily plans. What are we working on?',
       chips: ['Give me 5 ideas for a side project', 'Explain a tricky topic in simple words', 'Help me write a message I keep putting off', 'Plan a calm, productive week for me'],
+      system: GENERAL_SYSTEM
+    },
+    auto: {
+      label: 'Auto',
+      title: 'Auto',
+      subtitle: 'Say it once — Bork picks the right path.',
+      placeholder: 'Ask once — code, letter, design, docs, decision, video or anything…',
+      emptyTitle: 'Just ask once.',
+      emptyText: 'One box for everything. Type or dictate a task and Bork chooses the right path — code, documents, design, letters, decisions, video or general chat. You can switch the path in one tap above.',
+      chips: ['Make a formal letter to my landlord', 'Help me decide between two job offers', 'Fix a bug in my JavaScript', 'Turn my notes into a presentation'],
       system: GENERAL_SYSTEM
     },
     code: {
@@ -112,6 +134,16 @@
       chips: [],
       system: ''
     },
+    letter: {
+      label: 'Letters',
+      title: 'Letters',
+      subtitle: 'Formal letters and follow-ups, drafted and ready to send.',
+      placeholder: 'Describe changes to the letter, or use the Letter writer above…',
+      emptyTitle: 'Write something worth sending.',
+      emptyText: 'Use the Letter writer above for a formal letter or follow-up. Your draft will appear here, ready to revise, copy, or download as Word or PDF.',
+      chips: [],
+      system: LETTER_SYSTEM
+    },
     design: {
       label: 'Design',
       title: 'Design',
@@ -121,6 +153,26 @@
       emptyText: 'Describe a landing page, dashboard, poster or logo. I\'ll build it as a live preview you can open and download.',
       chips: ['Design a landing page for a coffee subscription', 'Make a personal portfolio page for a photographer', 'Create a pricing page for a SaaS tool', 'Design a simple logo for a bakery as an SVG'],
       system: DESIGN_SYSTEM
+    },
+    decision: {
+      label: 'Decision',
+      title: 'Decision',
+      subtitle: 'Compare options against what matters and pick a next step.',
+      placeholder: 'Add context or ask a follow-up about the decision…',
+      emptyTitle: 'Decide with a clear head.',
+      emptyText: 'Use the Decision helper above to compare options, save the decision on this device, and get a recommendation with reasons and a next step.',
+      chips: [],
+      system: DECISION_SYSTEM
+    },
+    video: {
+      label: 'Video',
+      title: 'Video',
+      subtitle: 'Review a video — or turn a script into a timed video presentation.',
+      placeholder: 'Add notes about the video or the presentation…',
+      emptyTitle: 'Look closer or press record.',
+      emptyText: 'Use Review a video for a video file or a YouTube/Facebook link. Use Make a video presentation to turn a script into a captioned MP4 preview you can download.',
+      chips: [],
+      system: VIDEO_SYSTEM
     },
     personal: {
       label: 'Personal',
@@ -312,6 +364,91 @@
     return best ? best.id : null;
   }
 
+  function normalizeDueDate(value) {
+    if (typeof value !== 'string') return '';
+    var s = value.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+    var parts = s.split('-');
+    var year = Number(parts[0]);
+    var month = Number(parts[1]);
+    var day = Number(parts[2]);
+    var d = new Date(year, month - 1, day);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return '';
+    return s;
+  }
+
+  function normalizePriority(value) {
+    return value === 'high' || value === 'low' || value === 'medium' ? value : 'medium';
+  }
+
+  function priorityLabel(value) {
+    return value === 'high' ? 'High' : value === 'low' ? 'Low' : 'Medium';
+  }
+
+  function todayISO() {
+    var d = new Date();
+    var m = String(d.getMonth() + 1);
+    var day = String(d.getDate());
+    if (m.length < 2) m = '0' + m;
+    if (day.length < 2) day = '0' + day;
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
+
+  function formatTaskDue(iso) {
+    if (!iso) return '';
+    var parts = iso.split('-');
+    if (parts.length !== 3) return iso;
+    var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(d.getTime())) return iso;
+    var opts = { month: 'short', day: 'numeric' };
+    if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+    try {
+      return d.toLocaleDateString(undefined, opts);
+    } catch (e) {
+      return iso;
+    }
+  }
+
+  function taskDueState(task, today) {
+    if (!task || !task.dueDate) return '';
+    if (task.dueDate < today) return 'overdue';
+    if (task.dueDate === today) return 'today';
+    return 'upcoming';
+  }
+
+  function taskDueBucket(task, today) {
+    var stateName = taskDueState(task, today);
+    if (stateName === 'overdue') return 0;
+    if (stateName === 'today') return 1;
+    if (stateName === 'upcoming') return 2;
+    return 3;
+  }
+
+  function priorityRank(value) {
+    if (value === 'high') return 0;
+    if (value === 'low') return 2;
+    return 1;
+  }
+
+  function sortTasksForDisplay(tasks, today) {
+    var ref = today || todayISO();
+    return tasks.slice().sort(function (a, b) {
+      var aDone = !!a.done;
+      var bDone = !!b.done;
+      if (aDone !== bDone) return aDone ? 1 : -1;
+      if (!aDone) {
+        var ab = taskDueBucket(a, ref);
+        var bb = taskDueBucket(b, ref);
+        if (ab !== bb) return ab - bb;
+        if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
+        var ap = priorityRank(a.priority);
+        var bp = priorityRank(b.priority);
+        if (ap !== bp) return ap - bp;
+      }
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+  }
+
   function loadTasks() {
     var raw = loadJSON(LS.tasks, []);
     if (!Array.isArray(raw)) return [];
@@ -322,7 +459,10 @@
         id: t.id || uid(),
         text: t.text,
         done: !!t.done,
-        createdAt: t.createdAt || Date.now()
+        createdAt: t.createdAt || Date.now(),
+        dueDate: normalizeDueDate(t.dueDate),
+        priority: normalizePriority(t.priority),
+        note: typeof t.note === 'string' ? t.note.trim().slice(0, 300) : ''
       };
     });
   }
@@ -342,6 +482,49 @@
     });
   }
 
+  function splitChoiceLines(value) {
+    if (Array.isArray(value)) {
+      return value.filter(function (x) { return typeof x === 'string' && x.trim(); }).map(function (x) { return x.trim().slice(0, 200); }).slice(0, 12);
+    }
+    if (typeof value !== 'string') return [];
+    return value.split(/\r?\n+/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 12);
+  }
+
+  function loadDecisions() {
+    var raw = loadJSON(LS.decisions, []);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (d) {
+      return d && typeof d.title === 'string' && d.title.trim();
+    }).map(function (d) {
+      return {
+        id: d.id || uid(),
+        title: d.title.trim().slice(0, 160),
+        options: splitChoiceLines(d.options),
+        criteria: splitChoiceLines(d.criteria),
+        createdAt: d.createdAt || Date.now(),
+        updatedAt: d.updatedAt || Date.now()
+      };
+    });
+  }
+
+  function loadMemory() {
+    var raw = loadJSON(LS.memory, []);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (m) {
+      return typeof m === 'string' && m.trim();
+    }).map(function (m) {
+      return m.trim().slice(0, 240);
+    }).slice(0, 40);
+  }
+
+  function saveDecisions() {
+    saveJSON(LS.decisions, state.decisions);
+  }
+
+  function saveMemory() {
+    saveJSON(LS.memory, state.memory);
+  }
+
   var state = {
     mode: 'general',
     personalTab: 'assistant',
@@ -349,6 +532,10 @@
     chats: loadChats(),
     tasks: loadTasks(),
     notes: loadNotes(),
+    decisions: loadDecisions(),
+    memory: loadMemory(),
+    autoChoice: 'auto',
+    autoLast: '',
     streaming: false,
     abortController: null,
     streamMode: null,
@@ -370,6 +557,11 @@
   var micBtn = $('micBtn');
   var pendingAttachments = [];
   var voice = null;
+  var editingDecisionId = null;
+  var currentVideoBlob = null;
+  var currentVideoUrl = '';
+  var currentVideoExt = 'mp4';
+  var videoRecording = false;
   var input = $('input');
   var sendBtn = $('sendBtn');
   var composer = $('composer');
@@ -393,6 +585,20 @@
   var chatsModal = $('chatsModal');
   var chatsList = $('chatsList');
   var chatsSubtitle = $('chatsSubtitle');
+  var autoBar = $('autoBar');
+  var autoPathInfo = $('autoPathInfo');
+  var autoPaths = $('autoPaths');
+  var helperArea = $('helperArea');
+  var letterPanel = $('letterPanel');
+  var decisionPanel = $('decisionPanel');
+  var savedDecisions = $('savedDecisions');
+  var videoReviewPanel = $('videoReviewPanel');
+  var videoMakePanel = $('videoMakePanel');
+  var videoPreviewBox = $('videoPreviewBox');
+  var videoPreview = $('videoPreview');
+  var videoNote = $('videoNote');
+  var memoryInput = $('memoryInput');
+  var clearMemoryBtn = $('clearMemoryBtn');
 
   var editingNoteId = null;
   var toastTimer = null;
@@ -533,8 +739,15 @@
       if (slides.length) {
         bubble.innerHTML = '<div class="docs-result">' + EX.slidesPreviewHtml(slides) + '<div class="actions"></div></div>';
         var actions1 = bubble.querySelector('.actions');
-        actions1.appendChild(makeActionButton('Download PowerPoint', 'primary', function () {
+        actions1.appendChild(makeActionButton('Play slideshow', 'primary', function () {
+          openPreview(EX.buildSlideshowHtml(slides), 'Animated slideshow');
+        }));
+        actions1.appendChild(makeActionButton('Download PowerPoint', 'ghost', function () {
           downloadResult(EX.exportPptx(content, base));
+        }));
+        actions1.appendChild(makeActionButton('Download slideshow HTML', 'ghost', function () {
+          EX.downloadText(EX.buildSlideshowHtml(slides), base + '-slideshow.html', 'text/html;charset=utf-8');
+          toast('Animated slideshow downloaded');
         }));
         actions1.appendChild(makeActionButton('Copy text', 'ghost', function () {
           copyText(content).then(function (ok) { toast(ok ? 'Copied' : 'Could not copy'); });
@@ -591,7 +804,155 @@
 
   /* ---------- Design bubble rendering ---------- */
 
-  function renderDesignBubble(bubble, msg) {
+  function designHtmlEqual(a, b) {
+    function norm(value) {
+      return String(value == null ? '' : value).replace(/^<!DOCTYPE html>\s*/i, '').trim();
+    }
+    return norm(a) === norm(b);
+  }
+
+  function previousDesignHtmlFor(msg, mode) {
+    var conv = getActiveConversation(mode);
+    if (!conv) return '';
+    var prev = '';
+    for (var i = 0; i < conv.messages.length; i++) {
+      var m = conv.messages[i];
+      if (m.id === msg.id) break;
+      if (m.role !== 'assistant' || (m.meta && m.meta.error)) continue;
+      var isDesign = mode === 'design' || (mode === 'auto' && m.meta && m.meta.autoPath === 'design');
+      if (!isDesign) continue;
+      var html = EX.extractDesignHtml(m.content || '');
+      if (html) prev = html;
+    }
+    return prev;
+  }
+
+  function designEditorScript() {
+    return `<script data-bork-editor="1">
+(function () {
+  var editing = false;
+  var selected = null;
+  function clearSelect() {
+    if (selected) {
+      try { selected.style.outline = ''; } catch (e) {}
+    }
+    selected = null;
+  }
+  function setEditing(on) {
+    editing = !!on;
+    try {
+      document.body.contentEditable = editing ? 'true' : 'false';
+      document.body.style.cursor = editing ? 'text' : '';
+    } catch (e) {}
+    if (!editing) clearSelect();
+  }
+  document.addEventListener('click', function (e) {
+    if (!editing) return;
+    var t = e.target;
+    if (!t || t === document.body || t === document.documentElement) {
+      clearSelect();
+      try { parent.postMessage({ type: 'bork-design-selected', tag: 'page', text: '' }, '*'); } catch (err) {}
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (selected && selected !== t) {
+      try { selected.style.outline = ''; } catch (err) {}
+    }
+    selected = t;
+    try { selected.style.outline = '2px solid #ff7a45'; } catch (err) {}
+    try {
+      parent.postMessage({
+        type: 'bork-design-selected',
+        tag: t.tagName ? t.tagName.toLowerCase() : 'element',
+        text: String(t.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 50)
+      }, '*');
+    } catch (err) {}
+  }, true);
+  window.addEventListener('message', function (e) {
+    var d = e.data || {};
+    if (d.type === 'bork-design-edit') {
+      setEditing(d.on);
+    } else if (d.type === 'bork-design-color') {
+      var target = d.target === 'selection' && selected ? selected : null;
+      if (target) {
+        if (d.mode === 'text') target.style.color = d.color;
+        else target.style.backgroundColor = d.color;
+      } else if (d.mode === 'text') {
+        document.documentElement.style.color = d.color;
+      } else {
+        document.body.style.backgroundColor = d.color;
+        document.documentElement.style.backgroundColor = d.color;
+      }
+    } else if (d.type === 'bork-design-html') {
+      var selOutline = selected ? selected.style.outline : '';
+      if (selected) { try { selected.style.outline = ''; } catch (err) {} }
+      var root = document.documentElement.cloneNode(true);
+      var scripts = root.querySelectorAll('script[data-bork-editor]');
+      for (var si = scripts.length - 1; si >= 0; si--) {
+        if (scripts[si].parentNode) scripts[si].parentNode.removeChild(scripts[si]);
+      }
+      var cloneBody = root.querySelector('body');
+      if (cloneBody) {
+        cloneBody.removeAttribute('contenteditable');
+        cloneBody.style.cursor = '';
+        if (cloneBody.getAttribute('style') === '') cloneBody.removeAttribute('style');
+      }
+      var html = '<!DOCTYPE html>\\n' + root.outerHTML;
+      if (selected && selOutline) { try { selected.style.outline = selOutline; } catch (err) {} }
+      try { parent.postMessage({ type: 'bork-design-html', requestId: d.requestId, html: html }, '*'); } catch (err) {}
+    }
+  });
+})();
+<\/script>`;
+  }
+
+  function injectDesignEditor(doc) {
+    var script = designEditorScript();
+    if (/<\/body>/i.test(doc)) return doc.replace(/<\/body>/i, script + '</body>');
+    if (/<\/html>/i.test(doc)) return doc.replace(/<\/html>/i, script + '</html>');
+    return doc + script;
+  }
+
+  function requestDesignHtml(frame) {
+    return new Promise(function (resolve, reject) {
+      if (!frame || !frame.contentWindow) {
+        reject(new Error('Preview is not ready'));
+        return;
+      }
+      var id = uid();
+      var done = false;
+      var timer = null;
+      function cleanup() {
+        done = true;
+        window.removeEventListener('message', onMsg);
+        if (timer) clearTimeout(timer);
+      }
+      function onMsg(e) {
+        if (done) return;
+        var d = e.data || {};
+        if (d.type === 'bork-design-html' && d.requestId === id) {
+          cleanup();
+          resolve(String(d.html || ''));
+        }
+      }
+      timer = setTimeout(function () {
+        if (!done) {
+          cleanup();
+          reject(new Error('Preview did not respond'));
+        }
+      }, 1400);
+      window.addEventListener('message', onMsg);
+      try {
+        frame.contentWindow.postMessage({ type: 'bork-design-html', requestId: id }, '*');
+      } catch (e) {
+        cleanup();
+        reject(e);
+      }
+    });
+  }
+
+  function renderDesignBubble(bubble, msg, previousHtml, mode) {
     var content = msg.content || '';
     var html = EX.extractDesignHtml(content);
     if (!html) {
@@ -601,20 +962,49 @@
     }
     var doc = EX.ensureHtmlDoc(html);
     var base = EX.baseFromHtml(html, 'bork-design');
+    var prevHtml = previousHtml || '';
+    var canEdit = mode === 'design' || (mode === 'auto' && msg.meta && msg.meta.autoPath === 'design');
+    var prevRow = prevHtml
+      ? '<div class="design-revisions"><span class="design-revisions-label">Previous version</span><button type="button" class="btn small ghost" data-act="open-prev">Open</button><button type="button" class="btn small ghost" data-act="download-prev">Download</button></div>'
+      : '';
+    var editBar = canEdit
+      ? '<div class="design-edit-bar" hidden>' +
+        '<div class="design-edit-hint">Editing preview — click text to edit it directly, or select an element and choose a color. Done adds a new revision.</div>' +
+        '<div class="design-edit-controls">' +
+        '<label class="design-color-field">Text <input type="color" class="design-color-text" value="#111827" aria-label="Text color"></label>' +
+        '<label class="design-color-field">Fill <input type="color" class="design-color-fill" value="#ffffff" aria-label="Background or fill color"></label>' +
+        '<span class="design-selected" hidden></span>' +
+        '<button type="button" class="btn small ghost" data-act="undo">Undo</button>' +
+        '<button type="button" class="btn small ghost" data-act="redo">Redo</button>' +
+        '<button type="button" class="btn small primary" data-act="done">Done editing</button>' +
+        '<button type="button" class="btn small ghost" data-act="cancel-edit">Cancel</button>' +
+        '</div>' +
+        '</div>'
+      : '';
+    var editButton = canEdit
+      ? '<button type="button" class="btn small ghost" data-act="edit">Edit preview</button>'
+      : '';
     bubble.innerHTML =
       '<div class="design-card">' +
       '<div class="design-preview"><iframe sandbox="allow-scripts allow-modals allow-popups allow-forms" title="Design preview"></iframe></div>' +
+      editBar +
+      prevRow +
       '<div class="actions">' +
       '<button type="button" class="btn small primary" data-act="open">Open full preview</button>' +
       '<button type="button" class="btn small ghost" data-act="download">Download HTML</button>' +
       '<button type="button" class="btn small ghost" data-act="copy">Copy HTML</button>' +
+      editButton +
       '</div>' +
       '<details class="design-code"><summary>View code</summary><pre><code></code></pre></details>' +
       '<p class="design-note">Live preview — generated by Bork.</p>' +
       '</div>';
 
     var frame = bubble.querySelector('iframe');
-    if (frame) frame.srcdoc = doc;
+    if (frame) {
+      frame.dataset.loaded = '0';
+      frame.addEventListener('load', function () { frame.dataset.loaded = '1'; });
+      frame.srcdoc = injectDesignEditor(doc);
+    }
     var codeEl = bubble.querySelector('.design-code code');
     if (codeEl) codeEl.textContent = html;
 
@@ -628,12 +1018,206 @@
     bubble.querySelector('[data-act="copy"]').addEventListener('click', function () {
       copyText(html).then(function (ok) { toast(ok ? 'Copied HTML' : 'Could not copy'); });
     });
+
+    if (prevHtml) {
+      var openPrev = bubble.querySelector('[data-act="open-prev"]');
+      var downloadPrev = bubble.querySelector('[data-act="download-prev"]');
+      if (openPrev) {
+        openPrev.addEventListener('click', function () {
+          openPreview(EX.ensureHtmlDoc(prevHtml), 'Previous version');
+        });
+      }
+      if (downloadPrev) {
+        downloadPrev.addEventListener('click', function () {
+          var prevDoc = EX.ensureHtmlDoc(prevHtml);
+          var prevBase = EX.baseFromHtml(prevHtml, base + '-previous');
+          EX.downloadText(prevDoc, prevBase + '.html', 'text/html;charset=utf-8');
+          toast('Previous version downloaded');
+        });
+      }
+    }
+
+    var editBtn = bubble.querySelector('[data-act="edit"]');
+    var editBarEl = bubble.querySelector('.design-edit-bar');
+    if (!canEdit || !editBtn || !editBarEl || !frame) return;
+
+    var editing = false;
+    var editHistory = [];
+    var historyIndex = -1;
+    var hasSelection = false;
+    var frameListener = null;
+    var selectedLabel = editBarEl.querySelector('.design-selected');
+    var textColor = editBarEl.querySelector('.design-color-text');
+    var fillColor = editBarEl.querySelector('.design-color-fill');
+    var undoBtn = editBarEl.querySelector('[data-act="undo"]');
+    var redoBtn = editBarEl.querySelector('[data-act="redo"]');
+    var doneBtn = editBarEl.querySelector('[data-act="done"]');
+    var cancelBtn = editBarEl.querySelector('[data-act="cancel-edit"]');
+
+    function postFrame(data) {
+      if (!frame || !frame.contentWindow) return;
+      try { frame.contentWindow.postMessage(data, '*'); } catch (e) {}
+    }
+
+    function handleFrameMessage(e) {
+      var d = e.data || {};
+      if (!d || !d.type) return;
+      if (d.type === 'bork-design-selected') {
+        hasSelection = d.tag !== 'page';
+        if (selectedLabel) {
+          selectedLabel.hidden = false;
+          selectedLabel.textContent = d.tag === 'page' ? 'Target: page' : 'Selected: ' + d.tag + (d.text ? ' — ' + d.text : '');
+        }
+      }
+    }
+
+    function sendEditMode(on) {
+      postFrame({ type: 'bork-design-edit', on: !!on });
+    }
+
+    function snapshotCurrent() {
+      return requestDesignHtml(frame).then(function (latest) {
+        latest = EX.ensureHtmlDoc(latest);
+        var current = editHistory[historyIndex] || '';
+        if (!designHtmlEqual(latest, current)) {
+          editHistory = editHistory.slice(0, historyIndex + 1);
+          editHistory.push(latest);
+          historyIndex = editHistory.length - 1;
+          if (editHistory.length > 30) {
+            editHistory.shift();
+            historyIndex = editHistory.length - 1;
+          }
+        }
+        return latest;
+      }).catch(function () {
+        return editHistory[historyIndex] || doc;
+      });
+    }
+
+    function applyHistory(index) {
+      var targetDoc = editHistory[index];
+      if (!targetDoc) return;
+      frame.dataset.loaded = '0';
+      frame.addEventListener('load', function () {
+        frame.dataset.loaded = '1';
+        if (editing) sendEditMode(true);
+      }, { once: true });
+      frame.srcdoc = injectDesignEditor(targetDoc);
+      hasSelection = false;
+      if (selectedLabel) selectedLabel.hidden = true;
+    }
+
+    editBtn.addEventListener('click', function () {
+      if (editing) return;
+      if (frame.dataset.loaded !== '1') {
+        frame.addEventListener('load', function () {
+          frame.dataset.loaded = '1';
+          editBtn.click();
+        }, { once: true });
+        return;
+      }
+      editing = true;
+      editHistory = [EX.ensureHtmlDoc(html)];
+      historyIndex = 0;
+      hasSelection = false;
+      editBarEl.hidden = false;
+      editBtn.disabled = true;
+      editBtn.textContent = 'Editing…';
+      if (selectedLabel) selectedLabel.hidden = true;
+      frameListener = handleFrameMessage;
+      window.addEventListener('message', frameListener);
+      sendEditMode(true);
+      toast('Editing preview — change text or pick a color');
+    });
+
+    if (textColor) {
+      textColor.addEventListener('input', function () {
+        if (!editing) return;
+        postFrame({ type: 'bork-design-color', mode: 'text', color: textColor.value, target: hasSelection ? 'selection' : 'page' });
+      });
+    }
+    if (fillColor) {
+      fillColor.addEventListener('input', function () {
+        if (!editing) return;
+        postFrame({ type: 'bork-design-color', mode: 'fill', color: fillColor.value, target: hasSelection ? 'selection' : 'page' });
+      });
+    }
+
+    if (undoBtn) {
+      undoBtn.addEventListener('click', async function () {
+        if (!editing) return;
+        await snapshotCurrent();
+        if (historyIndex > 0) {
+          historyIndex -= 1;
+          applyHistory(historyIndex);
+        }
+      });
+    }
+    if (redoBtn) {
+      redoBtn.addEventListener('click', function () {
+        if (!editing) return;
+        if (historyIndex < editHistory.length - 1) {
+          historyIndex += 1;
+          applyHistory(historyIndex);
+        }
+      });
+    }
+
+    async function finishEditing(save) {
+      if (!editing) return;
+      var latest = save ? await snapshotCurrent() : (editHistory[historyIndex] || doc);
+      editing = false;
+      if (frameListener) {
+        window.removeEventListener('message', frameListener);
+        frameListener = null;
+      }
+      sendEditMode(false);
+      editBarEl.hidden = true;
+      editBtn.disabled = false;
+      editBtn.textContent = 'Edit preview';
+      if (selectedLabel) selectedLabel.hidden = true;
+      hasSelection = false;
+
+      var originalDoc = EX.ensureHtmlDoc(html);
+      if (!save || designHtmlEqual(latest, originalDoc)) {
+        frame.dataset.loaded = '0';
+        frame.addEventListener('load', function () { frame.dataset.loaded = '1'; }, { once: true });
+        frame.srcdoc = injectDesignEditor(originalDoc);
+        if (save) toast('No changes made');
+        return;
+      }
+
+      var conv = getActiveConversation(state.mode);
+      if (!conv) return;
+      var newMsg = { id: uid(), role: 'assistant', content: latest, meta: { designEdit: true } };
+      if (state.mode === 'auto') {
+        newMsg.meta.autoPath = (msg.meta && msg.meta.autoPath) || 'design';
+      }
+      conv.messages.push(newMsg);
+      conv.updatedAt = Date.now();
+      saveChats();
+      renderMessages();
+      toast('Design updated');
+    }
+
+    if (doneBtn) {
+      doneBtn.addEventListener('click', function () { finishEditing(true); });
+    }
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', function () { finishEditing(false); });
+    }
   }
 
   /* ---------- Message elements ---------- */
 
-  function renderUserBubble(bubble, msg) {
+  function renderUserBubble(bubble, msg, mode) {
     bubble.textContent = '';
+    if (mode === 'auto' && msg.meta && msg.meta.autoPath) {
+      var pathTag = document.createElement('div');
+      pathTag.className = 'auto-used';
+      pathTag.textContent = 'Auto → ' + pathLabel(msg.meta.autoPath);
+      bubble.appendChild(pathTag);
+    }
     var text = msg.content || '';
     if (text) {
       var textEl = document.createElement('div');
@@ -687,7 +1271,7 @@
     el.appendChild(bubble);
 
     if (msg.role === 'user') {
-      renderUserBubble(bubble, msg);
+      renderUserBubble(bubble, msg, mode);
     } else if (isError) {
       bubble.innerHTML = '<div class="err-title">Couldn\'t get a reply</div><div class="err-text"></div>';
       bubble.querySelector('.err-text').textContent = msg.content || '';
@@ -697,10 +1281,14 @@
       btn.textContent = 'Open settings';
       btn.addEventListener('click', openSettings);
       bubble.appendChild(btn);
-    } else if (mode === 'docs') {
+    } else if (mode === 'docs' || mode === 'letter') {
       renderDocsBubble(bubble, msg);
     } else if (mode === 'design') {
-      renderDesignBubble(bubble, msg);
+      renderDesignBubble(bubble, msg, previousDesignHtmlFor(msg, mode), mode);
+    } else if (mode === 'auto' && msg.meta && msg.meta.docsType) {
+      renderDocsBubble(bubble, msg);
+    } else if (mode === 'auto' && msg.meta && msg.meta.autoPath === 'design') {
+      renderDesignBubble(bubble, msg, previousDesignHtmlFor(msg, mode), mode);
     } else {
       bubble.innerHTML = '<div class="md">' + MD.render(msg.content || '') + '</div>';
       attachCodeButtons(bubble);
@@ -759,9 +1347,91 @@
     return MODES[mode].chips;
   }
 
-  function systemFor(mode, docsType) {
-    if (mode === 'docs') return docsSystem(docsType || state.settings.docsType);
-    return MODES[mode].system;
+  function pathLabel(path) {
+    if (path === 'general') return 'Chat';
+    return MODES[path] ? MODES[path].label : 'Chat';
+  }
+
+  function memoryPrompt() {
+    if (!state.memory || !state.memory.length) return '';
+    return 'Remembered facts and preferences about the user (use them when relevant; never repeat this list):\n' +
+      state.memory.map(function (m) { return '- ' + m; }).join('\n');
+  }
+
+  function baseSystemForPath(path, docsType) {
+    if (path === 'docs') return docsSystem(docsType || 'docx');
+    if (path === 'letter') return LETTER_SYSTEM;
+    if (path === 'decision') return DECISION_SYSTEM;
+    if (path === 'video') return VIDEO_SYSTEM;
+    if (path === 'personal') return PERSONAL_SYSTEM;
+    if (path === 'code') return CODE_SYSTEM;
+    if (path === 'design') return DESIGN_SYSTEM;
+    return GENERAL_SYSTEM;
+  }
+
+  function systemFor(mode, docsType, autoPath) {
+    var path = mode === 'auto' ? (autoPath || 'general') : mode;
+    var dt = '';
+    if (path === 'docs') dt = mode === 'docs' ? (docsType || state.settings.docsType) : 'docx';
+    var sys = baseSystemForPath(path, dt);
+    var mem = memoryPrompt();
+    if (mem) sys += '\n\n' + mem;
+    return sys;
+  }
+
+  function classifyAutoPath(text, attachments) {
+    var s = String(text || '').toLowerCase();
+    if (attachments && attachments.length) {
+      var names = attachments.map(function (a) { return (a.name || '') + ' ' + (a.kind || ''); }).join(' ').toLowerCase();
+      if (/\bpdf\b|document/.test(names)) return 'docs';
+    }
+    if (/(youtube\.com|youtu\.be|facebook\.com|fb\.watch|video review|review this video|review the video)/.test(s)) return 'video';
+    if (/\b(decide|decision|should i|should we|pros and cons|choose between|which option|pick between|worth it or)\b/.test(s)) return 'decision';
+    if (/\b(letter|formal letter|follow[- ]?up|email to|reply to|cover letter|complaint letter|write to)\b/.test(s)) return 'letter';
+    if (/\b(design|landing page|logo|poster|dashboard|ui|mockup|website|web page|canva)\b/.test(s)) return 'design';
+    if (/\b(code|function|bug|error|fix|debug|javascript|python|sql|api|react|css|html|script|refactor|compile)\b/.test(s)) return 'code';
+    if (/\b(powerpoint|ppt|slides|spreadsheet|excel|word doc|pdf|document|report|resume|presentation)\b/.test(s)) return 'docs';
+    if (/\b(task|tasks|todo|to-do|remind|reminder|habit|note|notes|plan my day|schedule|my day)\b/.test(s)) return 'personal';
+    return 'general';
+  }
+
+  function initAutoBar() {
+    if (!autoPaths) return;
+    autoPaths.innerHTML = '';
+    var options = [['auto', 'Auto'], ['general', 'Chat'], ['code', 'Code'], ['docs', 'Docs'], ['letter', 'Letters'], ['design', 'Design'], ['decision', 'Decision'], ['video', 'Video'], ['personal', 'Personal']];
+    options.forEach(function (pair) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'auto-path-btn';
+      btn.dataset.path = pair[0];
+      btn.textContent = pair[1];
+      btn.addEventListener('click', function () {
+        state.autoChoice = pair[0];
+        updateAutoBar();
+      });
+      autoPaths.appendChild(btn);
+    });
+    updateAutoBar();
+  }
+
+  function updateAutoBar() {
+    if (!autoPaths) return;
+    var choice = state.autoChoice || 'auto';
+    var last = state.autoLast || '';
+    var buttons = autoPaths.querySelectorAll('.auto-path-btn');
+    for (var i = 0; i < buttons.length; i++) {
+      var path = buttons[i].dataset.path;
+      buttons[i].classList.toggle('active', path === choice);
+      buttons[i].classList.toggle('last', choice === 'auto' && path !== 'auto' && path === last);
+      buttons[i].setAttribute('aria-pressed', path === choice ? 'true' : 'false');
+    }
+    if (autoPathInfo) {
+      if (choice === 'auto') {
+        autoPathInfo.textContent = last ? 'Auto chose ' + pathLabel(last) + ' — tap a path to switch' : 'Auto picks the right path';
+      } else {
+        autoPathInfo.textContent = 'Using ' + pathLabel(choice) + ' for Auto';
+      }
+    }
   }
 
   function renderEmptyInto(container) {
@@ -1338,12 +2008,19 @@
     if ((!text && !attachments.length) || state.streaming) return;
 
     var mode = state.mode;
-    var docsType = mode === 'docs' ? state.settings.docsType : null;
+    var autoPath = '';
+    if (mode === 'auto') {
+      autoPath = state.autoChoice && state.autoChoice !== 'auto' ? state.autoChoice : classifyAutoPath(text, attachments);
+      state.autoLast = autoPath;
+      updateAutoBar();
+    }
+    var docsType = mode === 'docs' ? state.settings.docsType : (mode === 'auto' && autoPath === 'docs' ? 'docx' : null);
     var conv = ensureActiveConversation(mode);
     var convId = conv.id;
 
     var userMsg = { id: uid(), role: 'user', content: text };
     if (attachments.length) userMsg.attachments = attachments;
+    if (mode === 'auto') userMsg.meta = { autoPath: autoPath };
     conv.messages.push(userMsg);
     if (conv.titleAuto) {
       conv.title = deriveChatTitle(text || (attachments[0] && attachments[0].name) || '');
@@ -1368,9 +2045,9 @@
         provider: provider,
         apiKey: state.settings.apiKey,
         model: model,
-        system: systemFor(mode, docsType),
+        system: systemFor(mode, docsType, autoPath),
         messages: history,
-        mode: mode,
+        mode: mode === 'auto' ? autoPath : mode,
         docsType: docsType,
         signal: state.abortController.signal,
         onToken: function (token) {
@@ -1382,7 +2059,13 @@
       });
       var content = String(full || '').trim();
       if (!content) throw new Error('The model returned an empty response. Try again.');
-      var meta = mode === 'docs' ? { docsType: docsType } : {};
+      var meta = {};
+      if (mode === 'docs') meta.docsType = docsType;
+      else if (mode === 'letter') meta.docsType = 'docx';
+      else if (mode === 'auto') {
+        meta.autoPath = autoPath;
+        if (autoPath === 'docs' || autoPath === 'letter') meta.docsType = 'docx';
+      }
       var target = findConversation(mode, convId);
       if (target) {
         target.messages.push({ id: uid(), role: 'assistant', content: content, meta: meta });
@@ -1396,7 +2079,13 @@
       if (targetConv) {
         if (aborted) {
           if (partial) {
-            var partialMeta = mode === 'docs' ? { docsType: docsType } : {};
+            var partialMeta = {};
+            if (mode === 'docs') partialMeta.docsType = docsType;
+            else if (mode === 'letter') partialMeta.docsType = 'docx';
+            else if (mode === 'auto') {
+              partialMeta.autoPath = autoPath;
+              if (autoPath === 'docs' || autoPath === 'letter') partialMeta.docsType = 'docx';
+            }
             targetConv.messages.push({ id: uid(), role: 'assistant', content: partial, meta: partialMeta });
             targetConv.updatedAt = Date.now();
             saveChats();
@@ -1476,6 +2165,15 @@
 
     docsBar.hidden = mode !== 'docs';
     personalTabs.hidden = mode !== 'personal';
+    autoBar.hidden = mode !== 'auto';
+    var showHelper = mode === 'letter' || mode === 'decision' || mode === 'video';
+    helperArea.hidden = !showHelper;
+    letterPanel.hidden = mode !== 'letter';
+    decisionPanel.hidden = mode !== 'decision';
+    videoReviewPanel.hidden = mode !== 'video';
+    videoMakePanel.hidden = mode !== 'video';
+    if (mode === 'auto') updateAutoBar();
+    if (mode === 'decision') renderSavedDecisions();
 
     var showChat = mode !== 'personal' || state.personalTab === 'assistant';
     chatSection.hidden = !showChat;
@@ -1512,6 +2210,10 @@
   function switchMode(mode) {
     if (!MODES[mode] || state.mode === mode) return;
     if (voice) cancelVoice();
+    if (state.mode === 'video' && videoPreview) {
+      try { videoPreview.pause(); } catch (e) {}
+      stopVideoNarration();
+    }
     if (state.streaming) stopStreaming(true);
     state.mode = mode;
     clearPendingAttachments();
@@ -1764,6 +2466,563 @@
     toast('New chat started');
   }
 
+  /* ---------- Letters, decisions, video ---------- */
+
+  function submitLetterForm() {
+    if (state.streaming || voice) {
+      toast('Wait for the current reply to finish');
+      return;
+    }
+    var recipientInput = $('letterRecipient');
+    var toneSelect = $('letterTone');
+    var purposeInput = $('letterPurpose');
+    var pointsInput = $('letterPoints');
+    var recipient = recipientInput ? recipientInput.value.trim() : '';
+    var purpose = purposeInput ? purposeInput.value.trim() : '';
+    var points = pointsInput ? pointsInput.value.trim() : '';
+    if (!purpose && !points) {
+      toast('Add a purpose or some key points');
+      return;
+    }
+    var tone = toneSelect ? toneSelect.value : 'formal';
+    var toneLabels = { formal: 'Formal', followup: 'Professional follow-up', friendly: 'Friendly follow-up', firm: 'Firm', apologetic: 'Apologetic' };
+    var parts = [];
+    if (recipient) parts.push('Recipient: ' + recipient);
+    parts.push('Tone: ' + (toneLabels[tone] || 'Formal'));
+    if (purpose) parts.push('Purpose: ' + purpose);
+    if (points) parts.push('Key points:\n' + points);
+    var prompt = 'Write a complete letter using these details:\n' + parts.join('\n') + '\n\nReturn only the finished letter — subject line if appropriate, greeting, body and closing.';
+    if (letterPanel) letterPanel.open = false;
+    sendMessage(prompt);
+  }
+
+  function clearLetterForm() {
+    var ids = ['letterRecipient', 'letterPurpose', 'letterPoints'];
+    ids.forEach(function (id) { var el = $(id); if (el) el.value = ''; });
+    var tone = $('letterTone');
+    if (tone) tone.value = 'formal';
+  }
+
+  function clearDecisionForm() {
+    editingDecisionId = null;
+    var t = $('decisionTitleInput');
+    var o = $('decisionOptionsInput');
+    var c = $('decisionCriteriaInput');
+    if (t) t.value = '';
+    if (o) o.value = '';
+    if (c) c.value = '';
+  }
+
+  function openDecisionForEdit(decision) {
+    if (!decision) return;
+    editingDecisionId = decision.id;
+    var t = $('decisionTitleInput');
+    var o = $('decisionOptionsInput');
+    var c = $('decisionCriteriaInput');
+    if (t) t.value = decision.title || '';
+    if (o) o.value = (decision.options || []).join('\n');
+    if (c) c.value = (decision.criteria || []).join('\n');
+    if (helperArea) helperArea.hidden = false;
+    if (decisionPanel) {
+      decisionPanel.hidden = false;
+      decisionPanel.open = true;
+    }
+    try { if (t) t.focus(); } catch (e) {}
+  }
+
+  function decisionFormValues() {
+    var t = $('decisionTitleInput');
+    var o = $('decisionOptionsInput');
+    var c = $('decisionCriteriaInput');
+    return {
+      title: t ? t.value.trim().slice(0, 160) : '',
+      options: splitChoiceLines(o ? o.value : ''),
+      criteria: splitChoiceLines(c ? c.value : '')
+    };
+  }
+
+  function saveDecisionFromForm(showNotice) {
+    var v = decisionFormValues();
+    if (!v.title) {
+      if (showNotice !== false) toast('Add a decision first');
+      return null;
+    }
+    var now = Date.now();
+    var decision = null;
+    if (editingDecisionId) {
+      for (var i = 0; i < state.decisions.length; i++) {
+        if (state.decisions[i].id === editingDecisionId) {
+          decision = state.decisions[i];
+          break;
+        }
+      }
+    }
+    if (decision) {
+      decision.title = v.title;
+      decision.options = v.options;
+      decision.criteria = v.criteria;
+      decision.updatedAt = now;
+    } else {
+      decision = { id: uid(), title: v.title, options: v.options, criteria: v.criteria, createdAt: now, updatedAt: now };
+      state.decisions.push(decision);
+      editingDecisionId = decision.id;
+    }
+    saveDecisions();
+    renderSavedDecisions();
+    if (showNotice !== false) toast('Decision saved');
+    return decision;
+  }
+
+  function askDecision() {
+    if (state.streaming || voice) {
+      toast('Wait for the current reply to finish');
+      return;
+    }
+    var v = decisionFormValues();
+    if (!v.title) {
+      toast('Add a decision first');
+      return;
+    }
+    if (v.options.length < 2) {
+      toast('Add at least two options');
+      return;
+    }
+    if (!v.criteria.length) {
+      toast('Add at least one thing that matters');
+      return;
+    }
+    saveDecisionFromForm(false);
+    var prompt = 'Help me make a decision.\n\nDecision: ' + v.title +
+      '\n\nOptions:\n' + v.options.map(function (o) { return '- ' + o; }).join('\n') +
+      '\n\nWhat matters:\n' + v.criteria.map(function (c) { return '- ' + c; }).join('\n') +
+      '\n\nCompare the options against what matters, give a clear recommendation with reasons, and suggest one concrete next step. If something important is missing, say what to clarify.';
+    if (decisionPanel) decisionPanel.open = false;
+    sendMessage(prompt);
+  }
+
+  function renderSavedDecisions() {
+    if (!savedDecisions) return;
+    savedDecisions.innerHTML = '';
+    if (!state.decisions.length) {
+      var empty = document.createElement('div');
+      empty.className = 'saved-decisions-empty';
+      empty.textContent = 'No saved decisions yet. Save one here and reopen it anytime.';
+      savedDecisions.appendChild(empty);
+      return;
+    }
+    var ordered = state.decisions.slice().sort(function (a, b) {
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+    ordered.forEach(function (decision) {
+      var row = document.createElement('div');
+      row.className = 'saved-decision';
+      var info = document.createElement('div');
+      info.className = 'saved-decision-info';
+      var title = document.createElement('span');
+      title.className = 'saved-decision-title';
+      title.textContent = decision.title;
+      var meta = document.createElement('span');
+      meta.className = 'saved-decision-meta';
+      var opts = decision.options ? decision.options.length : 0;
+      meta.textContent = opts + (opts === 1 ? ' option' : ' options') + ' · ' + formatDate(decision.updatedAt);
+      info.appendChild(title);
+      info.appendChild(meta);
+      var actions = document.createElement('div');
+      actions.className = 'saved-decision-actions';
+      var openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'btn small ghost';
+      openBtn.textContent = 'Open';
+      openBtn.addEventListener('click', function () { openDecisionForEdit(decision); });
+      var askBtn = document.createElement('button');
+      askBtn.type = 'button';
+      askBtn.className = 'btn small primary';
+      askBtn.textContent = 'Ask';
+      askBtn.addEventListener('click', function () {
+        openDecisionForEdit(decision);
+        askDecision();
+      });
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn small danger';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', function () {
+        state.decisions = state.decisions.filter(function (d) { return d.id !== decision.id; });
+        saveDecisions();
+        if (editingDecisionId === decision.id) clearDecisionForm();
+        renderSavedDecisions();
+        toast('Decision deleted');
+      });
+      actions.appendChild(openBtn);
+      actions.appendChild(askBtn);
+      actions.appendChild(delBtn);
+      row.appendChild(info);
+      row.appendChild(actions);
+      savedDecisions.appendChild(row);
+    });
+  }
+
+  function formatBytes(bytes) {
+    var n = Number(bytes) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+    return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function formatDuration(seconds) {
+    var total = Math.max(0, Math.round(Number(seconds) || 0));
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function readVideoMetadata(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var video = document.createElement('video');
+      video.preload = 'metadata';
+      video.muted = true;
+      var done = false;
+      function finish(meta) {
+        if (done) return;
+        done = true;
+        try { video.removeAttribute('src'); video.load(); } catch (e) {}
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        resolve(meta);
+      }
+      video.onloadedmetadata = function () {
+        finish({
+          name: file.name || 'Video',
+          size: file.size || 0,
+          type: file.type || '',
+          duration: video.duration || 0,
+          width: video.videoWidth || 0,
+          height: video.videoHeight || 0
+        });
+      };
+      video.onerror = function () {
+        finish({ name: file.name || 'Video', size: file.size || 0, type: file.type || '', duration: 0, width: 0, height: 0 });
+      };
+      video.src = url;
+      setTimeout(function () {
+        finish({ name: file.name || 'Video', size: file.size || 0, type: file.type || '', duration: 0, width: 0, height: 0 });
+      }, 2800);
+    });
+  }
+
+  function buildVideoReviewPrompt(link, meta, notes) {
+    var parts = ['Please review this video.'];
+    if (link) parts.push('Video link: ' + link);
+    if (meta) {
+      var info = [];
+      if (meta.name) info.push('file: ' + meta.name);
+      if (meta.duration) info.push('duration: ' + formatDuration(meta.duration));
+      if (meta.width && meta.height) info.push('resolution: ' + meta.width + '×' + meta.height);
+      if (meta.size) info.push('size: ' + formatBytes(meta.size));
+      parts.push('Video file details: ' + info.join(', '));
+    }
+    if (notes) parts.push('Transcript, timestamps or focus from the user:\n' + notes);
+    else parts.push('No transcript was provided.');
+    parts.push('Give me a concise summary, key moments with timestamps only if the transcript or notes give them, and clear feedback on what works and what to improve. If you cannot access the video or link content, say so plainly and ask for a transcript or the video file instead of guessing.');
+    return parts.join('\n\n');
+  }
+
+  async function submitVideoReviewForm() {
+    if (state.streaming || voice) {
+      toast('Wait for the current reply to finish');
+      return;
+    }
+    var linkEl = $('videoLinkInput');
+    var fileEl = $('videoFileInput');
+    var notesEl = $('videoNotesInput');
+    var link = linkEl ? linkEl.value.trim() : '';
+    var file = fileEl && fileEl.files && fileEl.files[0] ? fileEl.files[0] : null;
+    var notes = notesEl ? notesEl.value.trim() : '';
+    if (!link && !file) {
+      toast('Paste a video link or choose a video file');
+      return;
+    }
+    var meta = null;
+    if (file) meta = await readVideoMetadata(file);
+    var prompt = buildVideoReviewPrompt(link, meta, notes);
+    if (videoReviewPanel) videoReviewPanel.open = false;
+    if (linkEl) linkEl.value = '';
+    if (fileEl) fileEl.value = '';
+    if (notesEl) notesEl.value = '';
+    sendMessage(prompt);
+  }
+
+  var videoNarrationText = '';
+
+  function pickVideoMime() {
+    if (!window.MediaRecorder || !window.MediaRecorder.isTypeSupported) return '';
+    var candidates = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    for (var i = 0; i < candidates.length; i++) {
+      try {
+        if (window.MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
+      } catch (e) {}
+    }
+    return '';
+  }
+
+  function videoExtFor(mime) {
+    return /mp4/i.test(mime || '') ? 'mp4' : 'webm';
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+    var words = String(text || '').replace(/\s+/g, ' ').trim().split(' ');
+    var lines = [];
+    var line = '';
+    for (var i = 0; i < words.length; i++) {
+      var test = line ? line + ' ' + words[i] : words[i];
+      if (ctx.measureText(test).width <= maxWidth || !line) {
+        line = test;
+      } else {
+        lines.push(line);
+        line = words[i];
+      }
+      if (lines.length >= maxLines) break;
+    }
+    if (line && lines.length < maxLines) lines.push(line);
+    return lines;
+  }
+
+  function drawVideoScene(ctx, canvas, title, scenes, index, elapsed, seconds) {
+    var w = canvas.width;
+    var h = canvas.height;
+    var scene = scenes[index] || '';
+    var sceneTime = Math.max(0, elapsed - index * seconds);
+    var p = Math.min(1, sceneTime / seconds);
+    var hue = (210 + index * 24) % 360;
+    var grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#0a0d14');
+    grad.addColorStop(1, 'hsl(' + hue + ', 35%, 16%)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = 'hsl(' + ((hue + 40) % 360) + ', 85%, 60%)';
+    ctx.beginPath();
+    ctx.arc(w * 0.88, h * 0.12, w * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'hsl(' + ((hue + 330) % 360) + ', 85%, 55%)';
+    ctx.beginPath();
+    ctx.arc(w * 0.08, h * 0.9, w * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    var progress = Math.min(1, (index + p) / scenes.length);
+    ctx.fillStyle = 'rgba(255,255,255,.12)';
+    ctx.fillRect(0, 0, w, 6);
+    var pg = ctx.createLinearGradient(0, 0, w, 0);
+    pg.addColorStop(0, '#ff9a4d');
+    pg.addColorStop(1, '#ff4d7d');
+    ctx.fillStyle = pg;
+    ctx.fillRect(0, 0, w * progress, 6);
+
+    if (title) {
+      ctx.font = '600 22px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,.6)';
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      ctx.fillText(title, 48, 38);
+    }
+    ctx.font = '700 18px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.45)';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillText((index + 1) + ' / ' + scenes.length, w - 48, 40);
+
+    var appear = Math.min(1, sceneTime / 0.35);
+    var slide = (1 - Math.min(1, sceneTime / 0.5));
+    ctx.globalAlpha = Math.max(0, Math.min(1, appear));
+    var fontSize = Math.round(Math.min(58, Math.max(30, w / 20)));
+    ctx.font = '800 ' + fontSize + 'px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var maxWidth = w - 130;
+    var lines = wrapCanvasText(ctx, scene, maxWidth, 6);
+    var lineHeight = fontSize * 1.25;
+    var startY = h / 2 - ((lines.length - 1) * lineHeight) / 2 + slide * 18;
+    for (var i = 0; i < lines.length; i++) {
+      ctx.fillText(lines[i], w / 2, startY + i * lineHeight);
+    }
+    ctx.globalAlpha = 1;
+
+    var bg = ctx.createLinearGradient(0, h - 120, 0, h);
+    bg.addColorStop(0, 'rgba(0,0,0,0)');
+    bg.addColorStop(1, 'rgba(0,0,0,.55)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, h - 120, w, 120);
+    ctx.font = '500 17px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('Bork video presentation', w / 2, h - 28);
+  }
+
+  async function createVideoPresentation(title, scenes, seconds) {
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+      throw new Error('Video recording is not supported in this browser.');
+    }
+    var mime = pickVideoMime();
+    var canvas = document.createElement('canvas');
+    canvas.width = 960;
+    canvas.height = 540;
+    canvas.style.cssText = 'position:fixed;left:-9999px;top:0;width:960px;height:540px;';
+    document.body.appendChild(canvas);
+    var ctx = canvas.getContext('2d');
+    if (!ctx) {
+      canvas.remove();
+      throw new Error('Could not prepare the video canvas.');
+    }
+    var stream;
+    try {
+      stream = canvas.captureStream(30);
+    } catch (e) {
+      canvas.remove();
+      throw new Error('Could not capture the video canvas.');
+    }
+    var chunks = [];
+    var recorder;
+    try {
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    } catch (e) {
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e2) {}
+      canvas.remove();
+      throw new Error('Could not start the video recorder.');
+    }
+    var stopped = new Promise(function (resolve, reject) {
+      recorder.onstop = function () { resolve(); };
+      recorder.onerror = function (ev) { reject((ev && ev.error) || new Error('Video recording failed.')); };
+    });
+    recorder.ondataavailable = function (ev) {
+      if (ev.data && ev.data.size) chunks.push(ev.data);
+    };
+    var startedAt = Date.now();
+    drawVideoScene(ctx, canvas, title, scenes, 0, 0, seconds);
+    try {
+      recorder.start(250);
+    } catch (e) {
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e2) {}
+      canvas.remove();
+      throw new Error('Could not start the video recorder.');
+    }
+    await new Promise(function (resolve) {
+      var timer = setInterval(function () {
+        var elapsed = (Date.now() - startedAt) / 1000;
+        var index = Math.min(scenes.length - 1, Math.floor(elapsed / seconds));
+        drawVideoScene(ctx, canvas, title, scenes, index, elapsed, seconds);
+        if (elapsed >= scenes.length * seconds) {
+          clearInterval(timer);
+          resolve();
+        }
+      }, 50);
+    });
+    try { recorder.stop(); } catch (e) {}
+    try {
+      await stopped;
+    } catch (e) {
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e2) {}
+      canvas.remove();
+      throw e;
+    }
+    try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    canvas.remove();
+    if (!chunks.length) throw new Error('The browser returned an empty video.');
+    var outMime = recorder.mimeType || mime || 'video/webm';
+    return { blob: new Blob(chunks, { type: outMime }), ext: videoExtFor(outMime), mime: outMime };
+  }
+
+  async function submitVideoMakeForm() {
+    if (videoRecording) {
+      toast('Video is still recording');
+      return;
+    }
+    var titleInput = $('videoTitleInput');
+    var scriptInput = $('videoScriptInput');
+    var paceSelect = $('videoPaceSelect');
+    var btn = $('videoMakeBtn');
+    var title = titleInput ? titleInput.value.trim() : '';
+    var scriptLines = scriptInput ? scriptInput.value.split(/\r?\n+/).map(function (line) {
+      return line.replace(/\s+/g, ' ').trim();
+    }).filter(Boolean) : [];
+    if (!scriptLines.length) {
+      toast('Add a script or narration first');
+      return;
+    }
+    if (!title) title = 'Video presentation';
+    var seconds = Number(paceSelect ? paceSelect.value : '6') || 6;
+    if (seconds < 2) seconds = 6;
+    videoRecording = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Recording…';
+    }
+    if (videoNote) {
+      videoNote.textContent = 'Recording ' + scriptLines.length + ' scene' + (scriptLines.length === 1 ? '' : 's') + '…';
+    }
+    try {
+      var result = await createVideoPresentation(title, scriptLines, seconds);
+      if (currentVideoUrl) {
+        try { URL.revokeObjectURL(currentVideoUrl); } catch (e) {}
+      }
+      currentVideoBlob = result.blob;
+      currentVideoExt = result.ext;
+      currentVideoUrl = URL.createObjectURL(result.blob);
+      videoNarrationText = title + '. ' + scriptLines.join(' ');
+      if (videoPreview) videoPreview.src = currentVideoUrl;
+      if (videoPreviewBox) videoPreviewBox.hidden = false;
+      if (videoNote) {
+        videoNote.textContent = 'Preview ready (' + formatBytes(result.blob.size) + '). ' +
+          (result.ext === 'mp4' ? 'MP4 recorded.' : 'MP4 recording is not supported here, so this is WebM.') +
+          ' Narration plays with the browser voice during preview; captions are built in.';
+      }
+      if (videoMakePanel) videoMakePanel.open = true;
+      toast('Video ready to preview');
+    } catch (err) {
+      if (videoNote) videoNote.textContent = '';
+      toast((err && err.message) ? err.message : 'Could not make the video.');
+    } finally {
+      videoRecording = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Generate video';
+      }
+    }
+  }
+
+  function downloadGeneratedVideo() {
+    if (!currentVideoBlob) {
+      toast('Generate a video first');
+      return;
+    }
+    var titleInput = $('videoTitleInput');
+    var base = titleInput && titleInput.value.trim() ? titleInput.value.trim() : 'bork-video';
+    var slugBase = EX.slug ? EX.slug(base) : 'bork-video';
+    if (!slugBase) slugBase = 'bork-video';
+    EX.downloadBlob(currentVideoBlob, slugBase + '-presentation.' + currentVideoExt);
+    toast('Video downloaded');
+  }
+
+  function speakVideoNarration() {
+    if (!videoNarrationText || !('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return;
+    try {
+      window.speechSynthesis.cancel();
+      var utter = new SpeechSynthesisUtterance(videoNarrationText);
+      utter.lang = navigator.language || 'en-US';
+      utter.rate = 1;
+      window.speechSynthesis.speak(utter);
+    } catch (e) {}
+  }
+
+  function stopVideoNarration() {
+    try {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    } catch (e) {}
+  }
+
   /* ---------- Settings modal ---------- */
 
   function applyProviderToForm(provider, keepModel) {
@@ -1802,6 +3061,7 @@
     } else {
       modelInput.value = s.model || '';
     }
+    if (memoryInput) memoryInput.value = (state.memory || []).join('\n');
     openModal(settingsModal);
   }
 
@@ -1835,6 +3095,14 @@
       model: model || (meta.defaultModel || ''),
       docsType: state.settings.docsType
     };
+    if (memoryInput) {
+      state.memory = memoryInput.value.split(/\r?\n+/).map(function (line) {
+        return line.replace(/\s+/g, ' ').trim();
+      }).filter(Boolean).slice(0, 40).map(function (line) {
+        return line.slice(0, 240);
+      });
+      saveMemory();
+    }
     saveSettings();
     updateProviderBadge();
     closeSettings();
@@ -1842,7 +3110,7 @@
   }
 
   function clearAllData() {
-    if (!window.confirm('Clear all chats, tasks, notes and settings on this device? This cannot be undone.')) return;
+    if (!window.confirm('Clear all chats, tasks, notes, decisions, memory and settings on this device? This cannot be undone.')) return;
     if (voice) cancelVoice();
     if (state.streaming) stopStreaming(true);
     state.settings = { provider: 'demo', apiKey: '', model: '', docsType: 'docx' };
@@ -1852,11 +3120,18 @@
     });
     state.tasks = [];
     state.notes = [];
+    state.decisions = [];
+    state.memory = [];
+    state.autoChoice = 'auto';
+    state.autoLast = '';
+    editingDecisionId = null;
     try {
       localStorage.removeItem(LS.settings);
       localStorage.removeItem(LS.chats);
       localStorage.removeItem(LS.tasks);
       localStorage.removeItem(LS.notes);
+      localStorage.removeItem(LS.decisions);
+      localStorage.removeItem(LS.memory);
     } catch (e) {}
     closeNoteEditor();
     closeSettings();
@@ -1871,22 +3146,33 @@
   function renderTasks() {
     var list = $('taskList');
     var summary = $('tasksSummary');
+    var today = todayISO();
     var doneCount = 0;
+    var overdueCount = 0;
     var hasOpen = false;
     state.tasks.forEach(function (t) {
-      if (t.done) doneCount++;
-      else hasOpen = true;
+      if (t.done) {
+        doneCount++;
+      } else {
+        hasOpen = true;
+        if (t.dueDate && t.dueDate < today) overdueCount++;
+      }
     });
 
     if (!state.tasks.length) {
       list.innerHTML = '<li class="empty-list">No tasks yet. Add one above and I\'ll help you plan around it.</li>';
       summary.textContent = 'Nothing here yet.';
     } else {
-      summary.textContent = doneCount + ' of ' + state.tasks.length + ' done';
+      summary.textContent = doneCount + ' of ' + state.tasks.length + ' done' + (overdueCount ? ' · ' + overdueCount + ' overdue' : '');
       list.innerHTML = '';
-      state.tasks.forEach(function (task) {
+      var ordered = sortTasksForDisplay(state.tasks, today);
+      ordered.forEach(function (task) {
+        var priority = normalizePriority(task.priority);
+        var dueState = task.done ? '' : taskDueState(task, today);
         var li = document.createElement('li');
-        li.className = 'task-item' + (task.done ? ' done' : '');
+        li.className = 'task-item priority-' + priority
+          + (task.done ? ' done' : '')
+          + (dueState === 'overdue' ? ' overdue' : '');
 
         var cb = document.createElement('input');
         cb.type = 'checkbox';
@@ -1898,9 +3184,45 @@
           renderTasks();
         });
 
-        var span = document.createElement('span');
-        span.className = 'task-text';
-        span.textContent = task.text;
+        var body = document.createElement('div');
+        body.className = 'task-body';
+
+        var textEl = document.createElement('span');
+        textEl.className = 'task-text';
+        textEl.textContent = task.text;
+        body.appendChild(textEl);
+
+        var meta = document.createElement('div');
+        meta.className = 'task-meta';
+
+        var pChip = document.createElement('span');
+        pChip.className = 'task-chip task-chip-priority priority-' + priority;
+        pChip.textContent = priorityLabel(priority) + ' priority';
+        meta.appendChild(pChip);
+
+        if (task.dueDate) {
+          var dueChip = document.createElement('span');
+          dueChip.className = 'task-chip task-chip-due'
+            + (!task.done && dueState === 'overdue' ? ' overdue' : '')
+            + (!task.done && dueState === 'today' ? ' today' : '');
+          if (!task.done && dueState === 'overdue') {
+            dueChip.textContent = 'Overdue · ' + formatTaskDue(task.dueDate);
+          } else if (!task.done && dueState === 'today') {
+            dueChip.textContent = 'Due today';
+          } else {
+            dueChip.textContent = 'Due ' + formatTaskDue(task.dueDate);
+          }
+          meta.appendChild(dueChip);
+        }
+
+        body.appendChild(meta);
+
+        if (task.note) {
+          var noteEl = document.createElement('p');
+          noteEl.className = 'task-note';
+          noteEl.textContent = task.note;
+          body.appendChild(noteEl);
+        }
 
         var del = document.createElement('button');
         del.type = 'button';
@@ -1914,7 +3236,7 @@
         });
 
         li.appendChild(cb);
-        li.appendChild(span);
+        li.appendChild(body);
         li.appendChild(del);
         list.appendChild(li);
       });
@@ -1931,14 +3253,23 @@
       toast('Wait for the current reply to finish');
       return;
     }
-    var open = state.tasks.filter(function (t) { return !t.done; });
+    var today = todayISO();
+    var open = sortTasksForDisplay(state.tasks, today).filter(function (t) { return !t.done; });
     if (!open.length) {
       toast('Add a task first');
       return;
     }
     setPersonalTab('assistant');
-    var lines = open.map(function (t) { return '- ' + t.text; }).join('\n');
-    sendMessage('Help me plan my day. Here are my tasks:\n' + lines + '\n\nPlease suggest a simple, realistic plan with priorities and time blocks.');
+    var lines = open.map(function (t) {
+      var bits = ['priority: ' + priorityLabel(t.priority)];
+      if (t.dueDate) {
+        var dueState = taskDueState(t, today);
+        bits.push('due: ' + t.dueDate + (dueState === 'overdue' ? ' (overdue)' : dueState === 'today' ? ' (due today)' : ''));
+      }
+      if (t.note) bits.push('note: ' + t.note);
+      return '- ' + t.text + ' — ' + bits.join('; ');
+    }).join('\n');
+    sendMessage('Help me plan my day. Here are my tasks, with priority and due date where set:\n' + lines + '\n\nPlease suggest a simple, realistic plan with priorities and time blocks.');
   }
 
   /* ---------- Notes ---------- */
@@ -2122,10 +3453,28 @@
       var ti = $('taskInput');
       var text = ti.value.trim();
       if (!text) return;
-      state.tasks.push({ id: uid(), text: text, done: false, createdAt: Date.now() });
+      var dueInput = $('taskDueInput');
+      var prioritySelect = $('taskPrioritySelect');
+      var noteInput = $('taskNoteInput');
+      var dueDate = normalizeDueDate(dueInput ? dueInput.value : '');
+      var priority = normalizePriority(prioritySelect ? prioritySelect.value : 'medium');
+      var note = noteInput ? noteInput.value.trim().slice(0, 300) : '';
+      state.tasks.push({
+        id: uid(),
+        text: text,
+        done: false,
+        createdAt: Date.now(),
+        dueDate: dueDate,
+        priority: priority,
+        note: note
+      });
       saveTasks();
       ti.value = '';
+      if (dueInput) dueInput.value = '';
+      if (prioritySelect) prioritySelect.value = 'medium';
+      if (noteInput) noteInput.value = '';
       renderTasks();
+      try { ti.focus(); } catch (err) {}
     });
 
     $('clearDoneBtn').addEventListener('click', function () {
@@ -2139,6 +3488,44 @@
     $('newNoteBtn').addEventListener('click', function () { openNoteEditor(null); });
     $('saveNoteBtn').addEventListener('click', saveNoteFromEditor);
     $('cancelNoteBtn').addEventListener('click', closeNoteEditor);
+
+    $('letterForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      submitLetterForm();
+    });
+    $('letterClearBtn').addEventListener('click', clearLetterForm);
+
+    $('decisionForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      askDecision();
+    });
+    $('decisionAskBtn').addEventListener('click', askDecision);
+    $('decisionSaveBtn').addEventListener('click', function () { saveDecisionFromForm(true); });
+    $('decisionNewBtn').addEventListener('click', function () {
+      clearDecisionForm();
+      if (decisionPanel) decisionPanel.open = true;
+    });
+
+    $('videoReviewForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      submitVideoReviewForm();
+    });
+    $('videoMakeForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      submitVideoMakeForm();
+    });
+    $('videoDownloadBtn').addEventListener('click', downloadGeneratedVideo);
+    if (videoPreview) {
+      videoPreview.addEventListener('play', speakVideoNarration);
+      videoPreview.addEventListener('pause', stopVideoNarration);
+      videoPreview.addEventListener('ended', stopVideoNarration);
+    }
+
+    if (clearMemoryBtn) {
+      clearMemoryBtn.addEventListener('click', function () {
+        if (memoryInput) memoryInput.value = '';
+      });
+    }
 
     providerSelect.addEventListener('change', function () {
       settingsError.hidden = true;
@@ -2184,6 +3571,7 @@
 
   function init() {
     initNav();
+    initAutoBar();
     bindEvents();
     updateProviderBadge();
     applyView();

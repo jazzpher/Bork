@@ -92,6 +92,130 @@
         <button type="button" class="sub-tab" data-ptab="notes" role="tab">Notes</button>
       </div>
 
+      <div id="autoBar" class="auto-bar" hidden>
+        <span id="autoPathInfo" class="auto-path-info">Auto picks the right path</span>
+        <div id="autoPaths" class="auto-paths" role="group" aria-label="Auto path"></div>
+      </div>
+
+      <div id="helperArea" class="helper-area" hidden>
+        <details id="letterPanel" class="helper-card" hidden open>
+          <summary class="helper-summary">Letter writer</summary>
+          <form id="letterForm" class="helper-form" autocomplete="off">
+            <div class="helper-grid">
+              <label class="task-field">
+                <span class="task-field-label">Recipient</span>
+                <input id="letterRecipient" type="text" maxlength="120" placeholder="e.g., Ms. Reyes, HR Manager">
+              </label>
+              <label class="task-field">
+                <span class="task-field-label">Tone</span>
+                <select id="letterTone">
+                  <option value="formal">Formal</option>
+                  <option value="followup">Professional follow-up</option>
+                  <option value="friendly">Friendly follow-up</option>
+                  <option value="firm">Firm</option>
+                  <option value="apologetic">Apologetic</option>
+                </select>
+              </label>
+              <label class="task-field helper-span">
+                <span class="task-field-label">Purpose</span>
+                <input id="letterPurpose" type="text" maxlength="200" placeholder="e.g., Follow up on my job application">
+              </label>
+              <label class="task-field helper-span">
+                <span class="task-field-label">Key points (optional)</span>
+                <textarea id="letterPoints" rows="3" maxlength="1200" placeholder="One point per line"></textarea>
+              </label>
+            </div>
+            <div class="helper-actions">
+              <button type="submit" class="btn small primary">Generate letter</button>
+              <button type="button" id="letterClearBtn" class="btn small ghost">Clear</button>
+            </div>
+          </form>
+        </details>
+
+        <details id="decisionPanel" class="helper-card" hidden open>
+          <summary class="helper-summary">Decision helper</summary>
+          <form id="decisionForm" class="helper-form" autocomplete="off">
+            <div class="helper-grid">
+              <label class="task-field helper-span">
+                <span class="task-field-label">Decision</span>
+                <input id="decisionTitleInput" type="text" maxlength="160" placeholder="e.g., Should I take the new job offer?">
+              </label>
+              <label class="task-field helper-span">
+                <span class="task-field-label">Options (one per line)</span>
+                <textarea id="decisionOptionsInput" rows="3" maxlength="800" placeholder="Stay at my current job&#10;Accept the new offer"></textarea>
+              </label>
+              <label class="task-field helper-span">
+                <span class="task-field-label">What matters (one per line; you can add high/medium/low)</span>
+                <textarea id="decisionCriteriaInput" rows="3" maxlength="800" placeholder="Growth (high)&#10;Salary (high)&#10;Commute (low)"></textarea>
+              </label>
+            </div>
+            <div class="helper-actions">
+              <button type="button" id="decisionAskBtn" class="btn small primary">Ask Bork</button>
+              <button type="button" id="decisionSaveBtn" class="btn small ghost">Save decision</button>
+              <button type="button" id="decisionNewBtn" class="btn small ghost">New</button>
+            </div>
+          </form>
+          <div id="savedDecisions" class="saved-decisions"></div>
+        </details>
+
+        <details id="videoReviewPanel" class="helper-card" hidden open>
+          <summary class="helper-summary">Review a video</summary>
+          <form id="videoReviewForm" class="helper-form" autocomplete="off">
+            <div class="helper-grid">
+              <label class="task-field helper-span">
+                <span class="task-field-label">Video link (YouTube or Facebook)</span>
+                <input id="videoLinkInput" type="text" inputmode="url" placeholder="https://youtube.com/watch?v=…">
+              </label>
+              <label class="task-field helper-span">
+                <span class="task-field-label">Or choose a video file</span>
+                <input id="videoFileInput" type="file" accept="video/*">
+              </label>
+              <label class="task-field helper-span">
+                <span class="task-field-label">Transcript, timestamps, or what to focus on (optional)</span>
+                <textarea id="videoNotesInput" rows="3" maxlength="4000" placeholder="Paste the transcript or say what you want checked"></textarea>
+              </label>
+            </div>
+            <div class="helper-actions">
+              <button type="submit" class="btn small primary">Review video</button>
+            </div>
+          </form>
+        </details>
+
+        <details id="videoMakePanel" class="helper-card" hidden>
+          <summary class="helper-summary">Make a video presentation</summary>
+          <form id="videoMakeForm" class="helper-form" autocomplete="off">
+            <div class="helper-grid">
+              <label class="task-field helper-span">
+                <span class="task-field-label">Title</span>
+                <input id="videoTitleInput" type="text" maxlength="120" placeholder="e.g., My project pitch">
+              </label>
+              <label class="task-field helper-span">
+                <span class="task-field-label">Script / narration (one scene per line)</span>
+                <textarea id="videoScriptInput" rows="6" maxlength="4000" placeholder="Hello — here's the problem…&#10;Our idea makes it simple…&#10;Try it today."></textarea>
+              </label>
+              <label class="task-field">
+                <span class="task-field-label">Seconds per scene</span>
+                <select id="videoPaceSelect">
+                  <option value="4">4 seconds</option>
+                  <option value="6" selected>6 seconds</option>
+                  <option value="8">8 seconds</option>
+                </select>
+              </label>
+            </div>
+            <div class="helper-actions">
+              <button type="submit" id="videoMakeBtn" class="btn small primary">Generate video</button>
+            </div>
+          </form>
+          <div id="videoPreviewBox" class="video-preview-box" hidden>
+            <video id="videoPreview" controls playsinline></video>
+            <div class="helper-actions">
+              <button type="button" id="videoDownloadBtn" class="btn small primary">Download video</button>
+            </div>
+            <p id="videoNote" class="field-hint"></p>
+          </div>
+        </details>
+      </div>
+
       <section id="chatSection" class="chat-section">
         <div id="messages" class="messages" aria-live="polite"></div>
         <div id="emptyState" class="empty-state"></div>
@@ -130,9 +254,29 @@
               <button type="button" id="clearDoneBtn" class="btn small ghost">Clear done</button>
             </div>
           </div>
-          <form id="taskForm" class="task-form">
-            <input id="taskInput" type="text" placeholder="Add a task and press Enter…" maxlength="200" aria-label="New task" autocomplete="off">
-            <button type="submit" class="btn small primary">Add</button>
+          <form id="taskForm" class="task-form" autocomplete="off">
+            <div class="task-form-main">
+              <input id="taskInput" type="text" placeholder="Add a task and press Enter…" maxlength="200" aria-label="New task" autocomplete="off">
+              <button type="submit" class="btn small primary">Add</button>
+            </div>
+            <div class="task-form-meta">
+              <label class="task-field">
+                <span class="task-field-label">Due date (optional)</span>
+                <input id="taskDueInput" type="date">
+              </label>
+              <label class="task-field">
+                <span class="task-field-label">Priority</span>
+                <select id="taskPrioritySelect">
+                  <option value="high">High</option>
+                  <option value="medium" selected>Medium</option>
+                  <option value="low">Low</option>
+                </select>
+              </label>
+              <label class="task-field task-field-note">
+                <span class="task-field-label">Note (optional)</span>
+                <input id="taskNoteInput" type="text" placeholder="Details, context…" maxlength="300" autocomplete="off">
+              </label>
+            </div>
           </form>
           <ul id="taskList" class="task-list"></ul>
         </div>
@@ -191,6 +335,14 @@
           <label for="modelInput">Model</label>
           <input id="modelInput" type="text" placeholder="e.g. gpt-4o-mini" autocomplete="off" spellcheck="false">
           <p class="field-hint" id="modelHint"></p>
+        </div>
+        <div class="field">
+          <label for="memoryInput">Assistant memory</label>
+          <textarea id="memoryInput" rows="3" placeholder="One fact or preference per line — e.g., My name is Jazz&#10;Use a friendly, direct tone"></textarea>
+          <div class="memory-foot">
+            <p class="field-hint">Included automatically in every mode. Stored only on this device.</p>
+            <button type="button" id="clearMemoryBtn" class="btn small ghost">Clear</button>
+          </div>
         </div>
         <p class="form-error" id="settingsError" hidden></p>
         <div class="privacy-note">Your key stays in this browser and goes straight to the provider you pick. Bork has no server of its own.</div>

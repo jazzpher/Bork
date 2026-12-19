@@ -627,6 +627,122 @@
     return s2 || fallback || 'bork-document';
   }
 
+  function buildSlideshowHtml(slides) {
+    if (!slides || !slides.length) return '';
+    var data = JSON.stringify(slides).replace(/</g, '\\u003c');
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bork animated slideshow</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: #0b0d12; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; }
+  .deck { position: relative; width: 100%; height: 100%; }
+  .slide { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: clamp(28px, 6vw, 80px); opacity: 0; transform: translateX(48px) scale(0.985); transition: opacity .55s ease, transform .6s cubic-bezier(.2,.8,.2,1); pointer-events: none; background: radial-gradient(900px 520px at 85% 10%, rgba(255,138,76,.18), transparent 60%), radial-gradient(800px 520px at 5% 95%, rgba(255,77,125,.14), transparent 58%), #0f131c; }
+  .slide.active { opacity: 1; transform: none; pointer-events: auto; z-index: 2; }
+  .slide h1 { margin: 0 0 26px; font-size: clamp(30px, 6vw, 64px); line-height: 1.06; letter-spacing: -0.035em; }
+  .slide ul { margin: 0; padding: 0 0 0 1.2em; font-size: clamp(17px, 2.7vw, 28px); line-height: 1.55; color: #cbd5e1; max-width: 76%; }
+  .slide li { margin: 10px 0; }
+  .slide.active h1 { animation: rise .65s .14s cubic-bezier(.2,.8,.2,1) both; }
+  .slide.active .eyebrow { animation: rise .55s .08s ease both; }
+  .slide.active li { animation: rise .55s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(0.35s + var(--i) * 0.18s); }
+  .slide.active .accent-bar { animation: grow .7s .1s ease both; }
+  .eyebrow { color: #ffb078; font-size: clamp(11px, 1.6vw, 14px); font-weight: 800; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 18px; }
+  .accent-bar { width: 72px; height: 6px; border-radius: 999px; background: linear-gradient(135deg, #ff9a4d, #ff4d7d); margin-bottom: 26px; }
+  .hud { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(5,7,12,.88)); font-size: 12px; color: #94a3b8; }
+  .hud-buttons { display: flex; gap: 8px; }
+  .hud button { border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: #e2e8f0; border-radius: 999px; padding: 8px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
+  .hud button:hover { background: rgba(255,255,255,.13); }
+  .progress { position: fixed; top: 0; left: 0; right: 0; height: 4px; background: rgba(255,255,255,.08); z-index: 10; }
+  .progress-bar { height: 100%; width: 0%; background: linear-gradient(135deg, #ff9a4d, #ff4d7d); transition: width .45s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes grow { from { width: 0; } to { width: 72px; } }
+  @media (max-width: 720px) { .slide { padding: 26px 22px 78px; } .slide ul { max-width: 100%; font-size: 18px; } .slide h1 { font-size: 32px; } .hud { padding-left: 12px; padding-right: 12px; } }
+</style>
+</head>
+<body>
+  <div class="progress"><div class="progress-bar" id="bar"></div></div>
+  <div class="deck" id="deck"></div>
+  <div class="hud"><span id="counter">1 / ${slides.length}</span><div class="hud-buttons"><button type="button" id="prevBtn">Prev</button><button type="button" id="playBtn">Pause</button><button type="button" id="nextBtn">Next</button></div></div>
+<script>
+(function () {
+  var slides = ${data};
+  var deck = document.getElementById('deck');
+  var counter = document.getElementById('counter');
+  var bar = document.getElementById('bar');
+  var playBtn = document.getElementById('playBtn');
+  var index = 0;
+  var playing = true;
+  var timer = null;
+  function render() {
+    deck.innerHTML = '';
+    slides.forEach(function (s, i) {
+      var el = document.createElement('section');
+      el.className = 'slide';
+      var accent = document.createElement('div');
+      accent.className = 'accent-bar';
+      var eyebrow = document.createElement('div');
+      eyebrow.className = 'eyebrow';
+      eyebrow.textContent = 'Slide ' + (i + 1);
+      var title = document.createElement('h1');
+      title.textContent = s.title || ('Slide ' + (i + 1));
+      el.appendChild(accent);
+      el.appendChild(eyebrow);
+      el.appendChild(title);
+      if (s.bullets && s.bullets.length) {
+        var ul = document.createElement('ul');
+        s.bullets.forEach(function (b, bi) {
+          var li = document.createElement('li');
+          li.style.setProperty('--i', String(bi));
+          li.textContent = b;
+          ul.appendChild(li);
+        });
+        el.appendChild(ul);
+      }
+      deck.appendChild(el);
+    });
+    show(0);
+  }
+  function show(nextIndex) {
+    index = Math.max(0, Math.min(slides.length - 1, nextIndex));
+    var nodes = deck.querySelectorAll('.slide');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].classList.toggle('active', i === index);
+    }
+    counter.textContent = (index + 1) + ' / ' + slides.length;
+    bar.style.width = String(((index + 1) / slides.length) * 100) + '%';
+    schedule();
+  }
+  function schedule() {
+    if (timer) clearTimeout(timer);
+    if (!playing) return;
+    timer = setTimeout(function () {
+      if (index >= slides.length - 1) { playing = false; playBtn.textContent = 'Play'; return; }
+      show(index + 1);
+    }, 6000);
+  }
+  function togglePlay() {
+    playing = !playing;
+    playBtn.textContent = playing ? 'Pause' : 'Play';
+    if (playing) schedule(); else if (timer) clearTimeout(timer);
+  }
+  document.getElementById('prevBtn').addEventListener('click', function () { show(index - 1); });
+  document.getElementById('nextBtn').addEventListener('click', function () { show(index + 1); });
+  playBtn.addEventListener('click', togglePlay);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); show(index + 1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); show(index - 1); }
+  });
+  render();
+})();
+</script>
+</body>
+</html>`;
+  }
+
   window.BorkExport = {
     escapeHtml: escapeHtml,
     slug: slug,
@@ -640,6 +756,7 @@
     csvPreviewHtml: csvPreviewHtml,
     parseSlides: parseSlides,
     slidesPreviewHtml: slidesPreviewHtml,
+    buildSlideshowHtml: buildSlideshowHtml,
     baseFromContent: baseFromContent,
     exportDocx: exportDocx,
     printPdf: printPdf,
