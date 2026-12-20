@@ -12,7 +12,8 @@
     tasks: 'bork.tasks.v1',
     notes: 'bork.notes.v1',
     decisions: 'bork.decisions.v1',
-    memory: 'bork.memory.v1'
+    memory: 'bork.memory.v1',
+    workspace: 'bork.workspace.v1'
   };
 
   var MAX_ATTACH_TEXT = 12000;
@@ -35,7 +36,11 @@
   function saveJSON(key, value) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      try { toast('Could not save — storage full'); } catch (err) {}
+      return false;
+    }
   }
 
   function uid() {
@@ -108,11 +113,11 @@
     auto: {
       label: 'Auto',
       title: 'Auto',
-      subtitle: 'Say it once — Bork picks the right path.',
-      placeholder: 'Ask once — code, letter, design, docs, decision, video or anything…',
+      subtitle: 'Say it once — Bork plans, uses tools and checks its work.',
+      placeholder: 'Ask once — Bork plans, uses tools and verifies…',
       emptyTitle: 'Just ask once.',
-      emptyText: 'One box for everything. Type or dictate a task and Bork chooses the right path — code, documents, design, letters, decisions, video or general chat. You can switch the path in one tap above.',
-      chips: ['Make a formal letter to my landlord', 'Help me decide between two job offers', 'Fix a bug in my JavaScript', 'Turn my notes into a presentation'],
+      emptyText: 'One box for everything. Bork plans the work, uses local tools, checks the result, and shows you the verification before finishing. You can switch the path in one tap above.',
+      chips: ['Add 3 tasks for the weekend and make a checklist note', 'Make a simple landing page and write launch notes', 'Help me decide between two job offers', 'Check this JavaScript and fix the bug'],
       system: GENERAL_SYSTEM
     },
     code: {
@@ -536,12 +541,46 @@
     return sanitizeBackupMemory(loadJSON(LS.memory, []));
   }
 
+  function workspaceKindFor(path) {
+    var ext = String(path || '').split('.').pop().toLowerCase();
+    if (ext === 'md') return 'markdown';
+    if (ext === 'txt') return 'text';
+    if (ext === 'html') return 'html';
+    return ext || 'text';
+  }
+
+  function sanitizeBackupWorkspace(list) {
+    if (!Array.isArray(list)) return [];
+    var seen = {};
+    var out = [];
+    list.forEach(function (f) {
+      if (!f || typeof f !== 'object') return;
+      if (typeof f.path !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,60}\.(md|txt|html|css|js|json|csv)$/i.test(f.path)) return;
+      if (seen[f.path]) return;
+      if (typeof f.content !== 'string' || !f.content.trim()) return;
+      seen[f.path] = true;
+      out.push({
+        path: f.path,
+        kind: workspaceKindFor(f.path),
+        title: typeof f.title === 'string' && f.title.trim() ? f.title.trim().slice(0, 120) : f.path,
+        content: f.content.slice(0, 40000),
+        updatedAt: typeof f.updatedAt === 'number' ? f.updatedAt : Date.now()
+      });
+    });
+    return out.slice(0, 40);
+  }
+
+  function loadWorkspace() {
+    return sanitizeBackupWorkspace(loadJSON(LS.workspace, []));
+  }
+
   function saveDecisions() {
     saveJSON(LS.decisions, state.decisions);
   }
 
   function saveMemory() {
     saveJSON(LS.memory, state.memory);
+    if (memoryInput) memoryInput.value = (state.memory || []).join('\n');
   }
 
   var state = {
@@ -553,6 +592,7 @@
     notes: loadNotes(),
     decisions: loadDecisions(),
     memory: loadMemory(),
+    workspace: loadWorkspace(),
     autoChoice: 'auto',
     autoLast: '',
     streaming: false,
@@ -607,6 +647,9 @@
   var autoBar = $('autoBar');
   var autoPathInfo = $('autoPathInfo');
   var autoPaths = $('autoPaths');
+  var workspaceModal = $('workspaceModal');
+  var workspaceList = $('workspaceList');
+  var workspaceCount = $('workspaceCount');
   var helperArea = $('helperArea');
   var letterPanel = $('letterPanel');
   var decisionPanel = $('decisionPanel');
@@ -1288,6 +1331,7 @@
     var el = document.createElement('div');
     var isError = !!(msg.meta && msg.meta.error);
     el.className = 'msg ' + msg.role + (isError ? ' error' : '');
+    if (msg.id) el.dataset.msgId = msg.id;
 
     var avatar = document.createElement('div');
     avatar.className = 'avatar';
@@ -1301,6 +1345,8 @@
 
     if (msg.role === 'user') {
       renderUserBubble(bubble, msg, mode);
+    } else if (msg.meta && msg.meta.agentRun) {
+      renderAgentBubble(bubble, msg, mode);
     } else if (isError) {
       bubble.innerHTML = '<div class="err-title">Couldn\'t get a reply</div><div class="err-text"></div>';
       bubble.querySelector('.err-text').textContent = msg.content || '';
@@ -1360,6 +1406,689 @@
     st.textContent = state.live.text;
   }
 
+  /* ---------- Agent run UI ---------- */
+
+  function agentPathLabel(path) {
+    if (path === 'workspace') return 'Workspace';
+    return pathLabel(path || 'general');
+  }
+
+  function agentStatusLabel(run) {
+    if (!run) return '';
+    if (run.status === 'running') {
+      if (run.phase === 'plan') return 'Planning…';
+      if (run.phase === 'steps') {
+        var step = run.steps && run.steps[run.stepIndex];
+        return step ? ('Step ' + (run.stepIndex + 1) + ' of ' + run.steps.length + ' — ' + step.title) : 'Working…';
+      }
+      if (run.phase === 'final' || run.phase === 'answer') return 'Writing answer…';
+      if (run.phase === 'verify') return 'Checking work…';
+      if (run.phase === 'revise') return 'Revising…';
+      return 'Working…';
+    }
+    if (run.status === 'paused') return run.budgetNote ? 'Paused — budget reached' : 'Paused';
+    if (run.status === 'awaiting_input') return 'Needs your input';
+    if (run.status === 'awaiting_approval') return 'Needs your approval';
+    if (run.status === 'interrupted') return 'Interrupted';
+    if (run.status === 'stopped') return 'Stopped';
+    if (run.status === 'partial' || run.status === 'failed') return 'Needs attention';
+    if (run.status === 'done') {
+      var v = run.verification;
+      if (!v) return 'Finished';
+      if (v.verdict === 'unverified') return 'Checked locally · unverified';
+      var unchecked = (v.criteria || []).filter(function (c) { return c.status === 'unverified'; }).length;
+      var failed = (v.criteria || []).filter(function (c) { return c.status === 'fail'; }).length;
+      if (failed) return 'Needs attention';
+      return unchecked ? ('Verified · ' + unchecked + ' unchecked') : 'Verified';
+    }
+    return run.status || '';
+  }
+
+  function agentStatusKind(run) {
+    if (!run) return 'running';
+    if (run.status === 'done') {
+      var v = run.verification;
+      if (v && (v.verdict === 'fail' || (v.criteria || []).some(function (c) { return c.status === 'fail'; }))) return 'fail';
+      if (v && v.verdict === 'unverified') return 'warn';
+      return 'ok';
+    }
+    if (run.status === 'partial' || run.status === 'failed') return 'fail';
+    if (run.status === 'paused' || run.status === 'interrupted' || run.status === 'awaiting_input' || run.status === 'awaiting_approval' || run.status === 'stopped') return 'warn';
+    return 'running';
+  }
+
+  function agentStepSymbol(status) {
+    if (status === 'done') return '✓';
+    if (status === 'running') return '●';
+    if (status === 'failed') return '✕';
+    return '○';
+  }
+
+  function makeAgentButton(label, cls, handler) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn small ' + cls;
+    btn.textContent = label;
+    btn.addEventListener('click', handler);
+    return btn;
+  }
+
+  function buildAgentCard(msg) {
+    var run = msg.meta.agentRun;
+    var card = document.createElement('div');
+    card.className = 'agent-card ' + agentStatusKind(run);
+
+    var head = document.createElement('div');
+    head.className = 'agent-head';
+    var mark = document.createElement('div');
+    mark.className = 'agent-mark';
+    mark.textContent = 'B';
+    var titleWrap = document.createElement('div');
+    titleWrap.className = 'agent-title-wrap';
+    var title = document.createElement('div');
+    title.className = 'agent-title';
+    title.textContent = 'Bork Agent';
+    var badges = document.createElement('div');
+    badges.className = 'agent-badges';
+    function addBadge(text, cls) {
+      var b = document.createElement('span');
+      b.className = 'agent-badge' + (cls ? ' ' + cls : '');
+      b.textContent = text;
+      badges.appendChild(b);
+    }
+    addBadge(run.horizon === 'long' ? 'Long task' : 'Quick task', run.horizon === 'long' ? 'long' : 'quick');
+    if (run.isDemo) addBadge('Demo', 'demo');
+    addBadge(agentPathLabel(run.path), 'path');
+    titleWrap.appendChild(title);
+    titleWrap.appendChild(badges);
+    var statusEl = document.createElement('div');
+    statusEl.className = 'agent-status';
+    statusEl.textContent = agentStatusLabel(run);
+    head.appendChild(mark);
+    head.appendChild(titleWrap);
+    head.appendChild(statusEl);
+    card.appendChild(head);
+
+    if (run.goal) {
+      var goal = document.createElement('p');
+      goal.className = 'agent-goal';
+      goal.textContent = run.goal;
+      card.appendChild(goal);
+    }
+
+    if (run.steps && run.steps.length) {
+      var stepsWrap = document.createElement('div');
+      stepsWrap.className = 'agent-steps';
+      run.steps.forEach(function (step, idx) {
+        var row = document.createElement('div');
+        row.className = 'agent-step ' + (step.status || 'pending');
+        var icon = document.createElement('span');
+        icon.className = 'agent-step-icon';
+        icon.textContent = agentStepSymbol(step.status);
+        var body = document.createElement('div');
+        body.className = 'agent-step-body';
+        var st = document.createElement('div');
+        st.className = 'agent-step-title';
+        st.textContent = (idx + 1) + '. ' + step.title;
+        body.appendChild(st);
+        if (step.summary) {
+          var sum = document.createElement('div');
+          sum.className = 'agent-step-summary';
+          sum.textContent = step.summary;
+          body.appendChild(sum);
+        } else if (step.doneWhen && step.status !== 'done' && step.status !== 'failed') {
+          var dw = document.createElement('div');
+          dw.className = 'agent-step-done';
+          dw.textContent = 'Done when: ' + step.doneWhen;
+          body.appendChild(dw);
+        }
+        row.appendChild(icon);
+        row.appendChild(body);
+        stepsWrap.appendChild(row);
+      });
+      card.appendChild(stepsWrap);
+    }
+
+    if (run.log && run.log.length) {
+      var logWrap = document.createElement('div');
+      logWrap.className = 'agent-activity';
+      var logHead = document.createElement('div');
+      logHead.className = 'agent-section-title';
+      logHead.textContent = 'Activity';
+      logWrap.appendChild(logHead);
+      var logList = document.createElement('div');
+      logList.className = 'agent-log';
+      run.log.slice(-30).forEach(function (entry) {
+        var row = document.createElement('div');
+        row.className = 'agent-log-row' + (entry.ok ? '' : ' failed') + (entry.undone ? ' undone' : '');
+        var ico = document.createElement('span');
+        ico.className = 'agent-log-icon';
+        ico.textContent = entry.undone ? '↺' : (entry.ok ? '✓' : '✕');
+        var text = document.createElement('div');
+        text.className = 'agent-log-text';
+        var lab = document.createElement('span');
+        lab.className = 'agent-log-label';
+        lab.textContent = entry.label || entry.tool;
+        var det = document.createElement('span');
+        det.className = 'agent-log-detail';
+        det.textContent = entry.detail || '';
+        text.appendChild(lab);
+        if (entry.detail) text.appendChild(det);
+        row.appendChild(ico);
+        row.appendChild(text);
+        if (entry.undoable && !entry.undone) {
+          var undoBtn = document.createElement('button');
+          undoBtn.type = 'button';
+          undoBtn.className = 'agent-undo-btn';
+          undoBtn.textContent = 'Undo';
+          undoBtn.addEventListener('click', function () {
+            handleAgentAction('undo', msg.id, entry.id);
+          });
+          row.appendChild(undoBtn);
+        }
+        logList.appendChild(row);
+      });
+      logWrap.appendChild(logList);
+      if (run.undoStack && run.undoStack.length) {
+        logWrap.appendChild(makeAgentButton('Undo all', 'ghost agent-undo-all', function () {
+          handleAgentAction('undoAll', msg.id);
+        }));
+      }
+      card.appendChild(logWrap);
+    }
+
+    if (run.verification) {
+      var v = run.verification;
+      var vbox = document.createElement('div');
+      var uncheckedCount = (v.criteria || []).filter(function (c) { return c.status === 'unverified'; }).length;
+      var failCount = (v.criteria || []).filter(function (c) { return c.status === 'fail'; }).length;
+      vbox.className = 'agent-verify ' + (v.verdict === 'pass' && !failCount ? (uncheckedCount ? 'warn' : 'ok') : (v.verdict === 'unverified' ? 'warn' : 'fail'));
+      var vhead = document.createElement('div');
+      vhead.className = 'agent-verify-head';
+      var vlabel;
+      if (v.verdict === 'pass' && !failCount) vlabel = uncheckedCount ? ('Verified · ' + uncheckedCount + ' unchecked') : 'Verified';
+      else if (v.verdict === 'unverified') vlabel = 'Checked locally · unverified';
+      else vlabel = 'Needs attention';
+      vhead.textContent = 'Verification · ' + vlabel;
+      vbox.appendChild(vhead);
+      if (v.note) {
+        var vnote = document.createElement('div');
+        vnote.className = 'agent-verify-note';
+        vnote.textContent = v.note;
+        vbox.appendChild(vnote);
+      }
+      if (v.criteria && v.criteria.length) {
+        var critWrap = document.createElement('div');
+        critWrap.className = 'agent-criteria';
+        v.criteria.forEach(function (c) {
+          var crow = document.createElement('div');
+          crow.className = 'agent-criterion ' + (c.status || 'unverified');
+          var cico = document.createElement('span');
+          cico.className = 'agent-criterion-icon';
+          cico.textContent = c.status === 'pass' ? '✓' : (c.status === 'fail' ? '✕' : '?');
+          var cbody = document.createElement('div');
+          cbody.className = 'agent-criterion-body';
+          var ctext = document.createElement('div');
+          ctext.className = 'agent-criterion-text';
+          ctext.textContent = c.text || '';
+          var cev = document.createElement('div');
+          cev.className = 'agent-criterion-evidence';
+          cev.textContent = c.evidence || '';
+          cbody.appendChild(ctext);
+          if (c.evidence) cbody.appendChild(cev);
+          crow.appendChild(cico);
+          crow.appendChild(cbody);
+          critWrap.appendChild(crow);
+        });
+        vbox.appendChild(critWrap);
+      }
+      if (v.issues && v.issues.length) {
+        var issuesWrap = document.createElement('div');
+        issuesWrap.className = 'agent-issues';
+        var issuesTitle = document.createElement('div');
+        issuesTitle.className = 'agent-issues-title';
+        issuesTitle.textContent = 'Issues';
+        issuesWrap.appendChild(issuesTitle);
+        v.issues.forEach(function (issue) {
+          var item = document.createElement('div');
+          item.className = 'agent-issue';
+          item.textContent = '• ' + issue;
+          issuesWrap.appendChild(item);
+        });
+        vbox.appendChild(issuesWrap);
+      }
+      card.appendChild(vbox);
+    }
+
+    if (run.budgetNote) {
+      var budget = document.createElement('div');
+      budget.className = 'agent-budget-note';
+      budget.textContent = run.budgetNote;
+      card.appendChild(budget);
+    }
+
+    if (run.error) {
+      var errEl = document.createElement('div');
+      errEl.className = 'agent-error';
+      errEl.textContent = run.error;
+      card.appendChild(errEl);
+    }
+
+    if (run.pending && run.pending.type === 'approval') {
+      var pApproval = document.createElement('div');
+      pApproval.className = 'agent-pending';
+      var pText = document.createElement('div');
+      pText.className = 'agent-pending-text';
+      pText.textContent = run.pending.label || 'Confirm this action?';
+      pApproval.appendChild(pText);
+      var pActions = document.createElement('div');
+      pActions.className = 'agent-pending-actions';
+      pActions.appendChild(makeAgentButton(run.pending.confirmLabel || 'Confirm', 'primary', function () {
+        handleAgentAction('approve', msg.id, true);
+      }));
+      pActions.appendChild(makeAgentButton('Skip', 'ghost', function () {
+        handleAgentAction('approve', msg.id, false);
+      }));
+      pApproval.appendChild(pActions);
+      card.appendChild(pApproval);
+    }
+
+    if (run.pending && run.pending.type === 'question') {
+      var pQuestion = document.createElement('div');
+      pQuestion.className = 'agent-pending';
+      var qText = document.createElement('div');
+      qText.className = 'agent-pending-text';
+      qText.textContent = run.pending.question || 'Can you clarify?';
+      pQuestion.appendChild(qText);
+      var ansWrap = document.createElement('div');
+      ansWrap.className = 'agent-answer';
+      var ansInput = document.createElement('input');
+      ansInput.type = 'text';
+      ansInput.className = 'agent-answer-input';
+      ansInput.placeholder = 'Type your answer…';
+      ansInput.setAttribute('aria-label', 'Answer Bork');
+      ansInput.setAttribute('autocomplete', 'off');
+      var sendAns = makeAgentButton('Send', 'primary', function () {
+        var val = ansInput.value.trim();
+        if (!val) {
+          toast('Type an answer first');
+          try { ansInput.focus(); } catch (e) {}
+          return;
+        }
+        handleAgentAction('answer', msg.id, val);
+      });
+      ansInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          sendAns.click();
+        }
+      });
+      if (run.pending.choices && run.pending.choices.length) {
+        var choiceRow = document.createElement('div');
+        choiceRow.className = 'agent-choices';
+        run.pending.choices.forEach(function (choice) {
+          choiceRow.appendChild(makeAgentButton(choice, 'ghost', function () {
+            handleAgentAction('answer', msg.id, choice);
+          }));
+        });
+        pQuestion.appendChild(choiceRow);
+      }
+      ansWrap.appendChild(ansInput);
+      ansWrap.appendChild(sendAns);
+      pQuestion.appendChild(ansWrap);
+      card.appendChild(pQuestion);
+    }
+
+    var controls = document.createElement('div');
+    controls.className = 'agent-controls';
+    if (run.status === 'running') {
+      controls.appendChild(makeAgentButton('Pause', 'ghost', function () {
+        handleAgentAction('pause', msg.id);
+      }));
+      controls.appendChild(makeAgentButton('Stop', 'ghost', function () {
+        handleAgentAction('stop', msg.id);
+      }));
+    }
+    if (run.status === 'paused' || run.status === 'interrupted') {
+      controls.appendChild(makeAgentButton(run.budgetNote ? 'Continue' : 'Resume', 'primary', function () {
+        handleAgentAction('resume', msg.id);
+      }));
+    }
+    if (run.status === 'failed' || run.status === 'partial' || run.status === 'stopped') {
+      controls.appendChild(makeAgentButton('Retry', 'primary', function () {
+        handleAgentAction('retry', msg.id);
+      }));
+    }
+    if (run.artifacts && run.artifacts.length) {
+      controls.appendChild(makeAgentButton('Open workspace', 'ghost', function () {
+        handleAgentAction('workspace', msg.id);
+      }));
+    }
+    if (controls.childNodes.length) card.appendChild(controls);
+
+    return card;
+  }
+
+  function renderAgentBubble(bubble, msg, mode) {
+    bubble.textContent = '';
+    bubble.appendChild(buildAgentCard(msg));
+    if (msg.content && msg.content.trim()) {
+      var finalWrap = document.createElement('div');
+      finalWrap.className = 'agent-final';
+      bubble.appendChild(finalWrap);
+      renderAgentFinal(finalWrap, msg, mode);
+    }
+  }
+
+  function renderAgentFinal(container, msg, mode) {
+    var run = msg.meta.agentRun || {};
+    var path = (msg.meta && msg.meta.autoPath) || run.path || 'general';
+    var finalMsg = { id: msg.id, role: 'assistant', content: msg.content || '', meta: msg.meta || {} };
+    if (path === 'design') {
+      renderDesignBubble(container, finalMsg, previousDesignHtmlFor(finalMsg, 'auto'), 'auto');
+      return;
+    }
+    if (path === 'docs' || path === 'letter') {
+      renderDocsBubble(container, finalMsg);
+      return;
+    }
+    container.innerHTML = '<div class="md">' + MD.render(msg.content || '') + '</div>';
+    attachCodeButtons(container);
+  }
+
+  function findAgentMessage(msgId) {
+    var conv = getActiveConversation('auto');
+    if (!conv) return null;
+    for (var i = 0; i < conv.messages.length; i++) {
+      if (conv.messages[i].id === msgId) return conv.messages[i];
+    }
+    return null;
+  }
+
+  function refreshAgentMessage(msg) {
+    if (!msg || state.mode !== 'auto') return;
+    var sel = '.msg[data-msg-id="' + String(msg.id).replace(/"/g, '\\"') + '"]';
+    var node = messagesEl ? messagesEl.querySelector(sel) : null;
+    if (!node) {
+      renderMessages();
+      return;
+    }
+    var fresh = buildMessageEl(msg, 'auto');
+    node.replaceWith(fresh);
+    scrollToBottom(false);
+  }
+
+  function applyAgentRunUpdate(msgId, run) {
+    var conv = getActiveConversation('auto');
+    if (!conv) return;
+    var msg = null;
+    for (var i = 0; i < conv.messages.length; i++) {
+      if (conv.messages[i].id === msgId) { msg = conv.messages[i]; break; }
+    }
+    if (!msg) return;
+    msg.meta = msg.meta || {};
+    msg.meta.agentRun = run;
+    if (run.path) {
+      msg.meta.autoPath = run.path;
+      if (run.path === 'docs' || run.path === 'letter') msg.meta.docsType = 'docx';
+      state.autoLast = run.path;
+      updateAutoBar();
+    }
+    if (run.finalDraft) msg.content = run.finalDraft;
+    conv.updatedAt = Date.now();
+    saveChats();
+    if (state.mode === 'auto') refreshAgentMessage(msg);
+  }
+
+  async function sendAgentMessage(text, attachments) {
+    if (!window.BorkAgent) {
+      toast('Agent is not available');
+      return;
+    }
+    var mode = 'auto';
+    var conv = ensureActiveConversation(mode);
+    var convId = conv.id;
+    var userMsg = { id: uid(), role: 'user', content: text };
+    if (attachments && attachments.length) userMsg.attachments = attachments;
+    conv.messages.push(userMsg);
+    if (conv.titleAuto) {
+      conv.title = deriveChatTitle(text || (attachments && attachments[0] && attachments[0].name) || '');
+      conv.titleAuto = false;
+    }
+    var placeholder = {
+      id: uid(),
+      role: 'assistant',
+      content: '',
+      meta: {
+        autoPath: state.autoChoice && state.autoChoice !== 'auto' ? state.autoChoice : 'general',
+        agentRun: null
+      }
+    };
+    conv.messages.push(placeholder);
+    conv.updatedAt = Date.now();
+    saveChats();
+
+    state.streaming = true;
+    state.streamMode = mode;
+    state.live = { mode: mode, convId: convId, text: '', agent: true, msgId: placeholder.id };
+    state.abortController = new AbortController();
+    updateComposerState();
+    renderMessages();
+
+    var opts = {
+      userMessageId: userMsg.id,
+      convId: convId,
+      text: text,
+      attachments: attachments || [],
+      autoChoice: state.autoChoice,
+      signal: state.abortController.signal,
+      onUpdate: function (run) { applyAgentRunUpdate(placeholder.id, run); }
+    };
+    try {
+      await window.BorkAgent.start(opts);
+    } catch (err) {
+      placeholder.meta = placeholder.meta || {};
+      if (!placeholder.meta.agentRun) {
+        placeholder.meta.agentRun = {
+          id: 'run-error', status: 'failed', phase: 'plan', horizon: 'short', kind: 'task', path: 'general',
+          goal: '', acceptance: [], steps: [], stepIndex: 0, log: [], observations: [], verification: null,
+          artifacts: [], undoStack: [], pending: null, error: (err && err.message) ? err.message : 'Something went wrong.',
+          budgetNote: '', isDemo: false, finalDraft: ''
+        };
+      } else {
+        placeholder.meta.agentRun.status = 'failed';
+        placeholder.meta.agentRun.error = (err && err.message) ? err.message : 'Something went wrong.';
+      }
+      applyAgentRunUpdate(placeholder.id, placeholder.meta.agentRun);
+    } finally {
+      if (state.live && state.live.agent && state.live.msgId === placeholder.id) {
+        state.streaming = false;
+        state.live = null;
+        state.streamMode = null;
+        state.abortController = null;
+      }
+      updateComposerState();
+      if (state.mode === 'auto') refreshAgentMessage(placeholder);
+      if (chatsModal && !chatsModal.hidden) renderChatsList();
+    }
+  }
+
+  async function resumeAgentMessage(msg) {
+    if (!msg || !msg.meta || !msg.meta.agentRun) return;
+    if (!window.BorkAgent) return;
+    if (state.streaming) {
+      toast('Wait for the current reply to finish');
+      return;
+    }
+    var run = msg.meta.agentRun;
+    var conv = getActiveConversation('auto');
+    var convId = conv ? conv.id : (run.convId || '');
+    state.streaming = true;
+    state.streamMode = 'auto';
+    state.live = { mode: 'auto', convId: convId, text: '', agent: true, msgId: msg.id };
+    state.abortController = new AbortController();
+    updateComposerState();
+    refreshAgentMessage(msg);
+    if (state.mode === 'auto') scrollToBottom(false);
+    var opts = {
+      signal: state.abortController.signal,
+      onUpdate: function (r) { applyAgentRunUpdate(msg.id, r); }
+    };
+    try {
+      await window.BorkAgent.resume(run, opts);
+    } catch (err) {
+      run.status = 'failed';
+      run.error = (err && err.message) ? err.message : 'Something went wrong.';
+      applyAgentRunUpdate(msg.id, run);
+    } finally {
+      if (state.live && state.live.agent && state.live.msgId === msg.id) {
+        state.streaming = false;
+        state.live = null;
+        state.streamMode = null;
+        state.abortController = null;
+      }
+      updateComposerState();
+      if (state.mode === 'auto') refreshAgentMessage(msg);
+      if (chatsModal && !chatsModal.hidden) renderChatsList();
+    }
+  }
+
+  function handleAgentAction(action, msgId, value) {
+    var msg = findAgentMessage(msgId);
+    if (!msg || !msg.meta || !msg.meta.agentRun) return;
+    var run = msg.meta.agentRun;
+
+    if (action === 'pause') {
+      window.BorkAgent.pause(run);
+      toast('Pausing after the current step…');
+      return;
+    }
+    if (action === 'stop') {
+      if (state.streaming && state.live && state.live.agent && state.live.msgId === msgId) {
+        stopStreaming();
+      } else {
+        run.status = 'stopped';
+        saveChats();
+        refreshAgentMessage(msg);
+      }
+      return;
+    }
+    if (action === 'resume') {
+      resumeAgentMessage(msg);
+      return;
+    }
+    if (action === 'retry') {
+      if (state.streaming) {
+        toast('Wait for the current reply to finish');
+        return;
+      }
+      window.BorkAgent.retry(run);
+      saveChats();
+      refreshAgentMessage(msg);
+      resumeAgentMessage(msg);
+      return;
+    }
+    if (action === 'approve') {
+      if (state.streaming) {
+        toast('Wait for the current reply to finish');
+        return;
+      }
+      Promise.resolve(window.BorkAgent.approve(run, value === true)).then(function (res) {
+        saveChats();
+        refreshAgentMessage(msg);
+        if (res && res.ok) resumeAgentMessage(msg);
+        else toast((res && res.error) ? res.error : 'Could not continue');
+      }).catch(function (err) {
+        toast((err && err.message) ? err.message : 'Could not continue');
+      });
+      return;
+    }
+    if (action === 'answer') {
+      if (state.streaming) return;
+      var res = window.BorkAgent.answer(run, value);
+      if (!res || !res.ok) {
+        toast((res && res.error) ? res.error : 'Type an answer first');
+        return;
+      }
+      saveChats();
+      refreshAgentMessage(msg);
+      resumeAgentMessage(msg);
+      return;
+    }
+    if (action === 'undo') {
+      var ures = window.BorkAgent.undo(run, value);
+      if (!ures || !ures.ok) {
+        toast((ures && ures.error) ? ures.error : 'Nothing to undo');
+        return;
+      }
+      saveChats();
+      refreshAgentMessage(msg);
+      updateWorkspaceCount();
+      toast('Change undone');
+      return;
+    }
+    if (action === 'undoAll') {
+      var ares = window.BorkAgent.undoAll(run);
+      if (!ares || !ares.ok) {
+        toast((ares && ares.error) ? ares.error : 'Nothing to undo');
+        return;
+      }
+      saveChats();
+      refreshAgentMessage(msg);
+      updateWorkspaceCount();
+      toast('All changes undone');
+      return;
+    }
+    if (action === 'workspace') {
+      openWorkspaceModal();
+    }
+  }
+
+  function agentContext() {
+    return {
+      getState: function () { return state; },
+      getSettings: function () { return state.settings; },
+      uid: uid,
+      todayISO: todayISO,
+      normalizeDueDate: normalizeDueDate,
+      normalizePriority: normalizePriority,
+      splitChoiceLines: splitChoiceLines,
+      sortTasksForDisplay: sortTasksForDisplay,
+      classifyAutoPath: classifyAutoPath,
+      systemFor: systemFor,
+      memoryPrompt: memoryPrompt,
+      saveTasks: saveTasks,
+      saveNotes: saveNotes,
+      saveMemory: saveMemory,
+      saveDecisions: saveDecisions,
+      saveChats: saveChats,
+      saveWorkspace: saveWorkspace,
+      renderTasks: renderTasks,
+      renderNotes: renderNotes,
+      renderDecisions: renderSavedDecisions
+    };
+  }
+
+  function normalizeInterruptedRuns() {
+    var changed = false;
+    MODE_ORDER.forEach(function (mode) {
+      var box = state.chats[mode];
+      if (!box || !Array.isArray(box.conversations)) return;
+      box.conversations.forEach(function (conv) {
+        (conv.messages || []).forEach(function (msg) {
+          var run = msg && msg.meta && msg.meta.agentRun;
+          if (run && run.status === 'running') {
+            run.status = 'interrupted';
+            run.pauseRequested = false;
+            run.updatedAt = Date.now();
+            changed = true;
+          }
+        });
+      });
+    });
+    if (changed) saveChats();
+  }
+
   /* ---------- Empty state ---------- */
 
   function chipsFor(mode) {
@@ -1378,6 +2107,7 @@
 
   function pathLabel(path) {
     if (path === 'general') return 'Chat';
+    if (path === 'workspace') return 'Workspace';
     return MODES[path] ? MODES[path].label : 'Chat';
   }
 
@@ -1427,7 +2157,7 @@
   function initAutoBar() {
     if (!autoPaths) return;
     autoPaths.innerHTML = '';
-    var options = [['auto', 'Auto'], ['general', 'Chat'], ['code', 'Code'], ['docs', 'Docs'], ['letter', 'Letters'], ['design', 'Design'], ['decision', 'Decision'], ['video', 'Video'], ['personal', 'Personal']];
+    var options = [['auto', 'Auto'], ['general', 'Chat'], ['code', 'Code'], ['docs', 'Docs'], ['letter', 'Letters'], ['design', 'Design'], ['decision', 'Decision'], ['video', 'Video'], ['personal', 'Personal'], ['workspace', 'Workspace']];
     options.forEach(function (pair) {
       var btn = document.createElement('button');
       btn.type = 'button';
@@ -1497,7 +2227,7 @@
     chat.forEach(function (msg) {
       messagesEl.appendChild(buildMessageEl(msg, mode));
     });
-    var streamingHere = !!(state.streaming && state.live && state.live.mode === mode && active && state.live.convId === active.id);
+    var streamingHere = !!(state.streaming && state.live && !state.live.agent && state.live.mode === mode && active && state.live.convId === active.id);
     if (streamingHere) {
       messagesEl.appendChild(buildStreamingEl(state.live.text));
     }
@@ -2037,6 +2767,10 @@
     if ((!text && !attachments.length) || state.streaming) return;
 
     var mode = state.mode;
+    if (mode === 'auto') {
+      await sendAgentMessage(text, attachments);
+      return;
+    }
     var autoPath = '';
     if (mode === 'auto') {
       autoPath = state.autoChoice && state.autoChoice !== 'auto' ? state.autoChoice : classifyAutoPath(text, attachments);
@@ -2175,6 +2909,140 @@
   function saveNotes() {
     saveJSON(LS.notes, state.notes);
   }
+  function saveWorkspace() {
+    if (!Array.isArray(state.workspace)) state.workspace = [];
+    saveJSON(LS.workspace, state.workspace);
+    updateWorkspaceCount();
+    if (workspaceModal && !workspaceModal.hidden) renderWorkspaceModal();
+  }
+
+  function escapeHtmlText(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      if (ch === '&') return '&amp;';
+      if (ch === '<') return '&lt;';
+      if (ch === '>') return '&gt;';
+      if (ch === '"') return '&quot;';
+      return '&#39;';
+    });
+  }
+
+  function updateWorkspaceCount() {
+    if (!workspaceCount) return;
+    var count = Array.isArray(state.workspace) ? state.workspace.length : 0;
+    workspaceCount.textContent = String(count);
+    workspaceCount.hidden = count === 0;
+    var btn = $('openWorkspaceBtn');
+    if (btn) btn.setAttribute('aria-label', count ? 'Open Workspace (' + count + ')' : 'Open Workspace');
+  }
+
+  function workspacePreviewHtml(file) {
+    var body = '';
+    if (/\.md$/i.test(file.path) || file.kind === 'markdown') {
+      body = '<div class="md">' + MD.render(file.content || '') + '</div>';
+    } else {
+      body = '<pre>' + escapeHtmlText(file.content || '') + '</pre>';
+    }
+    return '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<title>' + escapeHtmlText(file.title || file.path) + '</title>' +
+      '<style>body{margin:0;padding:20px;background:#0b0d12;color:#e8ecf4;font-family:system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.55}' +
+      'pre{white-space:pre-wrap;word-break:break-word;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}' +
+      'h1,h2,h3{line-height:1.2}code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:5px}' +
+      'a{color:#ff9a62}</style></head><body>' + body + '</body></html>';
+  }
+
+  function workspaceMime(file) {
+    if (/\.html$/i.test(file.path)) return 'text/html;charset=utf-8';
+    if (/\.md$/i.test(file.path)) return 'text/markdown;charset=utf-8';
+    if (/\.json$/i.test(file.path)) return 'application/json;charset=utf-8';
+    if (/\.csv$/i.test(file.path)) return 'text/csv;charset=utf-8';
+    if (/\.js$/i.test(file.path)) return 'text/javascript;charset=utf-8';
+    if (/\.css$/i.test(file.path)) return 'text/css;charset=utf-8';
+    return 'text/plain;charset=utf-8';
+  }
+
+  function openWorkspaceFile(file) {
+    if (/\.html$/i.test(file.path) || file.kind === 'html') {
+      openPreview(EX.ensureHtmlDoc(file.content || ''), file.path);
+    } else {
+      openPreview(workspacePreviewHtml(file), file.path);
+    }
+  }
+
+  function renderWorkspaceModal() {
+    if (!workspaceList) return;
+    workspaceList.innerHTML = '';
+    var files = (Array.isArray(state.workspace) ? state.workspace : []).slice().sort(function (a, b) {
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+    if (!files.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty-list workspace-empty';
+      empty.textContent = 'No workspace files yet. Ask Bork in Auto mode to create one.';
+      workspaceList.appendChild(empty);
+      return;
+    }
+    files.forEach(function (file) {
+      var row = document.createElement('div');
+      row.className = 'workspace-item';
+
+      var info = document.createElement('div');
+      info.className = 'workspace-info';
+      var name = document.createElement('div');
+      name.className = 'workspace-name';
+      name.textContent = file.path;
+      var meta = document.createElement('div');
+      meta.className = 'workspace-meta';
+      var sizeText = String((file.content || '').length) + ' chars';
+      var dateText = file.updatedAt ? formatDate(file.updatedAt) : '';
+      meta.textContent = [file.kind || 'file', sizeText, dateText].filter(Boolean).join(' · ');
+      info.appendChild(name);
+      info.appendChild(meta);
+
+      var actions = document.createElement('div');
+      actions.className = 'workspace-actions';
+      var openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'btn small ghost';
+      openBtn.textContent = 'Open';
+      openBtn.addEventListener('click', function () { openWorkspaceFile(file); });
+      var dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'btn small ghost';
+      dlBtn.textContent = 'Download';
+      dlBtn.addEventListener('click', function () {
+        EX.downloadText(file.content || '', file.path, workspaceMime(file));
+        toast('Downloaded ' + file.path);
+      });
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn small danger';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', function () {
+        if (!window.confirm('Delete ' + file.path + ' from the workspace?')) return;
+        state.workspace = (state.workspace || []).filter(function (f) { return f.path !== file.path; });
+        saveWorkspace();
+        renderWorkspaceModal();
+        toast('Deleted ' + file.path);
+      });
+      actions.appendChild(openBtn);
+      actions.appendChild(dlBtn);
+      actions.appendChild(delBtn);
+
+      row.appendChild(info);
+      row.appendChild(actions);
+      workspaceList.appendChild(row);
+    });
+  }
+
+  function openWorkspaceModal() {
+    if (!workspaceModal) return;
+    renderWorkspaceModal();
+    openModal(workspaceModal);
+  }
+
+  function closeWorkspaceModal() {
+    closeModal(workspaceModal);
+  }
 
   function updateProviderBadge() {
     var meta = PROVIDERS[state.settings.provider] || PROVIDERS.demo;
@@ -2229,6 +3097,7 @@
 
     updateProviderBadge();
     updateChatsCount();
+    updateWorkspaceCount();
     updateComposerState();
 
     if (showChat) renderMessages();
@@ -3193,7 +4062,7 @@
   }
 
   function clearAllData() {
-    if (!window.confirm('Clear all chats, tasks, notes, decisions, memory and settings on this device? This cannot be undone.')) return;
+    if (!window.confirm('Clear all chats, tasks, notes, decisions, memory, workspace files and settings on this device? This cannot be undone.')) return;
     if (voice) cancelVoice();
     if (state.streaming) stopStreaming(true);
     state.settings = { provider: 'demo', apiKey: '', model: '', docsType: 'docx' };
@@ -3205,6 +4074,7 @@
     state.notes = [];
     state.decisions = [];
     state.memory = [];
+    state.workspace = [];
     state.autoChoice = 'auto';
     state.autoLast = '';
     editingDecisionId = null;
@@ -3220,10 +4090,13 @@
       localStorage.removeItem(LS.notes);
       localStorage.removeItem(LS.decisions);
       localStorage.removeItem(LS.memory);
+      localStorage.removeItem(LS.workspace);
     } catch (e) {}
     closeNoteEditor();
     closeSettings();
     closeModal(chatsModal);
+    if (workspaceModal) closeModal(workspaceModal);
+    updateWorkspaceCount();
     clearPendingAttachments();
     applyView();
     toast('All data cleared');
@@ -3246,7 +4119,8 @@
         tasks: state.tasks,
         notes: state.notes,
         decisions: state.decisions,
-        memory: state.memory
+        memory: state.memory,
+        workspace: state.workspace
       }
     };
     EX.downloadText(JSON.stringify(payload, null, 2), 'bork-backup-' + todayISO() + '.json', 'application/json;charset=utf-8');
@@ -3270,7 +4144,8 @@
       tasks: sanitizeBackupTasks(data.tasks),
       notes: sanitizeBackupNotes(data.notes),
       decisions: sanitizeBackupDecisions(data.decisions),
-      memory: sanitizeBackupMemory(data.memory)
+      memory: sanitizeBackupMemory(data.memory),
+      workspace: sanitizeBackupWorkspace(data.workspace)
     };
   }
 
@@ -3292,6 +4167,7 @@
       state.notes = data.notes;
       state.decisions = data.decisions;
       state.memory = data.memory;
+      state.workspace = data.workspace;
       editingDecisionId = null;
       editingTaskId = null;
       taskViewMode = 'list';
@@ -3303,6 +4179,7 @@
       saveNotes();
       saveDecisions();
       saveMemory();
+      saveWorkspace();
       clearPendingAttachments();
       closeNoteEditor();
       closeModal(chatsModal);
@@ -3830,6 +4707,8 @@
     document.querySelectorAll('.provider-badge').forEach(function (btn) {
       btn.addEventListener('click', openSettings);
     });
+    if ($('openWorkspaceBtn')) $('openWorkspaceBtn').addEventListener('click', openWorkspaceModal);
+    if ($('closeWorkspaceBtn')) $('closeWorkspaceBtn').addEventListener('click', closeWorkspaceModal);
 
     document.querySelectorAll('#docsBar [data-doctype]').forEach(function (btn) {
       btn.addEventListener('click', function () { setDocsType(btn.dataset.doctype); });
@@ -4014,17 +4893,21 @@
     });
     $('closeChatsBtn').addEventListener('click', closeChats);
 
-    [settingsModal, previewModal, chatsModal].forEach(function (modal) {
+    [settingsModal, previewModal, chatsModal, workspaceModal].forEach(function (modal) {
+      if (!modal) return;
       modal.addEventListener('click', function (e) {
         if (e.target !== modal) return;
         if (modal === settingsModal) closeSettings();
+        else if (modal === workspaceModal) closeWorkspaceModal();
         else closeModal(modal);
       });
     });
 
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
-      if (previewModal && !previewModal.hidden) {
+      if (workspaceModal && !workspaceModal.hidden) {
+        closeWorkspaceModal();
+      } else if (previewModal && !previewModal.hidden) {
         closeModal(previewModal);
       } else if (settingsModal && !settingsModal.hidden) {
         closeSettings();
@@ -4035,10 +4918,15 @@
   }
 
   function init() {
+    if (window.BorkAgent && typeof window.BorkAgent.init === 'function') {
+      window.BorkAgent.init(agentContext());
+    }
+    normalizeInterruptedRuns();
     initNav();
     initAutoBar();
     bindEvents();
     updateProviderBadge();
+    updateWorkspaceCount();
     applyView();
   }
 

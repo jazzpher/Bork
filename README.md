@@ -1,6 +1,6 @@
 # Bork
 
-Bork is an all-in-one AI agent in a single web app: auto-routed chat, coding help, documents, letter writing, design previews and editing, decision support, video review, video presentations, personal tasks and notes, voice input, attachments and local memory. It runs entirely in the browser — no server, no build step, no accounts. Your chats, decisions, memory and notes stay on your device.
+Bork is an all-in-one AI agent in a single web app: a verified Auto agent with local tools and a workspace, coding help, documents, letter writing, design previews and editing, decision support, video review, video presentations, personal tasks and notes, voice input, attachments and local memory. It runs entirely in the browser — no server, no build step, no accounts. Your chats, decisions, memory and notes stay on your device.
 
 ## Try it
 
@@ -18,7 +18,7 @@ Paste your API key and a model name. The key is stored only in this browser's `l
 
 ## Modes
 
-- **Auto** — one box for everything. Bork looks at the request and chooses a path (Chat, Code, Docs, Letters, Design, Decision, Video or Personal) without making you switch tabs. The path bar shows what it picked, and you can tap a different path to override the next message.
+- **Auto** — your full agent. Bork plans the request, uses local tools (tasks, notes, memory, decisions, chats, workspace files, JS check), checks its own work, revises if needed, and shows a run card with steps, activity, Undo and a verification checklist. It picks a path (Chat, Code, Docs, Letters, Design, Decision, Video, Personal or Workspace) without making you switch tabs; the path bar shows what it picked, and you can tap a different path to override the next message.
 - **Chat** — general questions, writing, planning and ideas.
 - **Code** — code generation, debugging and explanations. Code blocks get **Copy** and, for HTML, a live **Preview** button.
 - **Docs** — pick a format above the composer:
@@ -36,6 +36,18 @@ Paste your API key and a model name. The key is stored only in this browser's `l
   - **Assistant** — planning and advice, plus **Plan my day with Bork**, which sends your open tasks to the assistant.
   - **Tasks** — add tasks with an optional due date, priority (High/Medium/Low) and optional note. Open tasks sort by urgency, overdue tasks are highlighted, and **Plan my day with Bork** includes the dates, priorities and notes. **Edit** changes a task's name, due date, priority or note in place. Switch **List / Calendar** to see tasks on a month grid: days with tasks show dots, days with open overdue tasks are marked, and tapping a day lists its tasks below so you can complete or edit them. Saved on this device.
   - **Notes** — create, edit and delete quick notes. Saved on this device.
+
+## Auto agent
+
+Only **Auto** runs the agent loop; other modes stay single-pass.
+
+- **Loop:** planner → step worker → local tool calls → observations → final answer → self-verification → revision if needed. It works with OpenAI, Anthropic, Gemini and Demo mode.
+- **Short and long tasks:** quick tasks use up to 4 planned steps and a small budget; long multi-step tasks keep step checkpoints, pause/resume/stop, ask you when blocked, pause with **Continue** at budget limits, and survive reload (a running run becomes **Interrupted** and shows **Resume**). Runs execute only while the app is open; there is no background server.
+- **Tools (local only):** tasks (list/add/update/complete/delete), notes (list/add/update/delete), memory (list/add/remove), decisions (list/save/update/delete), chats (list/search/read), workspace files (list/read/write/delete), and a sandboxed JavaScript check (1.5 s timeout, no DOM or network).
+- **Verification:** deterministic checks come first (saved tasks/notes/decisions/artifacts, valid HTML/design, document title, fenced code, non-empty answer), then a verifier pass checks every acceptance criterion with evidence. Failed results are revised; after the revision limit the card shows **Needs attention** with the remaining issues instead of claiming success. Things that cannot be checked locally (live facts, subjective taste) are marked unchecked.
+- **Autonomy and Undo:** writes apply automatically with an activity log and per-change **Undo** plus **Undo all** (latest 20 operations). Deletes pause for an inline confirmation.
+- **Workspace:** files created by Auto live in **Workspace** (Auto bar). Open/preview, download or delete them; they are stored locally in `bork.workspace.v1`.
+- **Limits:** flat workspace filenames with `md/txt/html/css/js/json/csv` extensions, up to 40 files and 40,000 characters each; no web search or browsing; internal agent calls use strict JSON prompts with one repair retry.
 
 ## Composer and chat behaviour
 
@@ -55,8 +67,8 @@ Paste your API key and a model name. The key is stored only in this browser's `l
 
 Open **Settings → Local backup** to keep your data safe:
 
-- **Export backup** downloads one JSON file (`bork-backup-YYYY-MM-DD.json`) with your chats, tasks, notes, decisions, memory and settings. It includes your API key, so keep the file private.
-- **Import backup** reads a Bork backup file, checks it, asks before replacing everything on this device, then restores it and reloads. Restoring replaces all chats, tasks, notes, decisions, memory and settings; damaged or unsupported files show an error and leave your data untouched.
+- **Export backup** downloads one JSON file (`bork-backup-YYYY-MM-DD.json`) with your chats (including Auto run cards), tasks, notes, decisions, memory, workspace files and settings. It includes your API key, so keep the file private.
+- **Import backup** reads a Bork backup file, checks it, asks before replacing everything on this device, then restores it and reloads. Older backups without workspace files still import (with an empty workspace). Restoring replaces all chats, tasks, notes, decisions, memory, workspace files and settings; damaged or unsupported files show an error and leave your data untouched.
 
 ## Files
 
@@ -67,13 +79,16 @@ Open **Settings → Local backup** to keep your data safe:
 | `js/markdown.js` | Small Markdown renderer (headings, lists, tables, code blocks) |
 | `js/export.js` | `.docx`, `.pptx`, `.xlsx`, print-to-PDF, CSV, design and animated slideshow helpers |
 | `js/providers.js` | OpenAI, Anthropic and Gemini streaming + Demo replies |
-| `js/app.js` | State, storage, attachments, voice input, memory, modes, helpers, tasks, notes and settings |
+| `js/agent.js` | Auto agent loop, JSON protocol, local tools, self-verification, workspace helpers, demo agent |
+| `js/app.js` | State, storage, attachments, voice input, memory, modes, agent UI, helpers, tasks, notes and settings |
 
 PDF and Office libraries load from jsDelivr (`pdfjs-dist`, `docx`, `xlsx`, `pptxgenjs`). Each export has a local fallback if a CDN script didn't load; PDF text extraction needs `pdfjs-dist`, so a PDF can still be attached and previewed as a file when its text isn't available.
 
 ## Privacy and limits
 
-- Chats, attachments, decisions, memory, tasks, notes and settings are stored only in this browser (`bork.*` keys in `localStorage`). Large attached images are resized before being stored.
+- Chats, attachments, decisions, memory, tasks, notes, workspace files, Auto runs and settings are stored only in this browser (`bork.*` keys in `localStorage`). Large attached images are resized before being stored.
+- Auto runs and workspace files count toward browser storage limits; large logs and older undo snapshots are capped. When storage is full, Bork shows a warning.
+- Auto tools are local only — no web access. Auto runs cannot execute while the tab is closed; paused or interrupted runs resume when you reopen the chat. Demo mode simulates the Auto loop locally.
 - Exported backups contain your API key in plain text; anyone with the file can use it. Keep backups private and delete old ones you no longer need.
 - **Clear all data** in Settings removes all Bork keys from this browser.
 - Demo mode is offline and produces sample responses — it is not a real model.

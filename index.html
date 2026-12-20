@@ -93,7 +93,12 @@
       </div>
 
       <div id="autoBar" class="auto-bar" hidden>
-        <span id="autoPathInfo" class="auto-path-info">Auto picks the right path</span>
+        <div class="auto-bar-head">
+          <span id="autoPathInfo" class="auto-path-info">Auto picks the right path</span>
+          <button type="button" id="openWorkspaceBtn" class="btn small ghost workspace-btn" aria-label="Open Workspace">
+            Workspace <span id="workspaceCount" class="workspace-count" hidden>0</span>
+          </button>
+        </div>
         <div id="autoPaths" class="auto-paths" role="group" aria-label="Auto path"></div>
       </div>
 
@@ -404,6 +409,21 @@
     </div>
   </div>
 
+  <div id="workspaceModal" class="modal" hidden>
+    <div class="modal-card workspace-card" role="dialog" aria-modal="true" aria-labelledby="workspaceTitle">
+      <div class="modal-head">
+        <h2 id="workspaceTitle">Workspace</h2>
+        <button type="button" class="icon-btn" id="closeWorkspaceBtn" aria-label="Close workspace">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="chats-sub">Files Bork created in Auto mode — stored only on this device.</p>
+        <div id="workspaceList" class="workspace-list"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="previewModal" class="modal preview-modal" hidden>
     <div class="preview-card" role="dialog" aria-modal="true" aria-label="Live preview">
       <div class="preview-head">
@@ -426,6 +446,7 @@
   <script defer src="js/markdown.js"></script>
   <script defer src="js/export.js"></script>
   <script defer src="js/providers.js"></script>
+  <script defer src="js/agent.js"></script>
   <script defer src="js/app.js"></script>
 </body>
 </html>
