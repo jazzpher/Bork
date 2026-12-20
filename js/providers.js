@@ -28,6 +28,13 @@
       defaultModel: 'gemini-2.5-flash',
       keyHint: 'AIza…',
       modelsHint: 'gemini-2.5-flash, gemini-2.5-pro'
+    },
+    custom: {
+      label: 'Custom (OpenAI-compatible)',
+      badge: 'Custom',
+      defaultModel: '',
+      keyHint: 'sk-… (optional for local endpoints)',
+      modelsHint: 'e.g. deepseek-chat, llama-3.3-70b, openai/gpt-4o-mini'
     }
   };
 
@@ -91,25 +98,122 @@
     if (buffer.trim()) onEvent(buffer.trim());
   }
 
-  /* ---------- OpenAI ---------- */
+  /* ---------- Usage & CORS relay ---------- */
+
+  function isAbortError(err) {
+    return !!(err && err.name === 'AbortError');
+  }
+
+  function normalizeCustomBase(baseUrl) {
+    var base = String(baseUrl || '').trim().replace(/\/+$/, '');
+    if (!base) return '';
+    if (/\/chat\/completions$/i.test(base)) return base;
+    return base + '/chat/completions';
+  }
+
+  async function apiFetch(targetUrl, init, relayUrl) {
+    try {
+      return await fetch(targetUrl, init);
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+      var relay = String(relayUrl || '').trim();
+      if (!relay || relay === targetUrl) throw err;
+      var payload = {
+        url: targetUrl,
+        method: init && init.method ? init.method : 'GET',
+        headers: {}
+      };
+      var h = (init && init.headers) || {};
+      Object.keys(h).forEach(function (k) { payload.headers[k] = h[k]; });
+      if (init && init.body != null) payload.body = init.body;
+      return await fetch(relay, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: init && init.signal ? init.signal : undefined
+      });
+    }
+  }
+
+  function estimateTokens(text) {
+    var s = String(text || '');
+    if (!s) return 0;
+    return Math.max(1, Math.ceil(s.length / 4));
+  }
+
+  function estimateUsage(opts, result) {
+    var promptText = String(opts.system || '');
+    var msgs = opts.messages || [];
+    for (var i = 0; i < msgs.length; i++) promptText += '\n' + String((msgs[i] && msgs[i].content) || '');
+    var promptTokens = estimateTokens(promptText);
+    var completionTokens = estimateTokens(result);
+    return {
+      promptTokens: promptTokens,
+      completionTokens: completionTokens,
+      cachedTokens: 0,
+      totalTokens: promptTokens + completionTokens,
+      approximate: true
+    };
+  }
+
+  function safeReportUsage(opts, usage) {
+    if (!opts || typeof opts.reportUsage !== 'function' || !usage) return;
+    try { opts.reportUsage(usage); } catch (e) {}
+  }
+
+  /* ---------- OpenAI / OpenAI-compatible ---------- */
 
   async function openaiStream(opts) {
-    var res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + opts.apiKey
-      },
-      body: JSON.stringify({
+    var isCustom = opts.provider === 'custom';
+    var endpoint = isCustom
+      ? normalizeCustomBase(opts.baseUrl)
+      : 'https://api.openai.com/v1/chat/completions';
+    if (!endpoint) throw new Error('No base URL set. Open Settings and add your OpenAI-compatible base URL.');
+
+    async function request(includeUsage, includeMax) {
+      var body = {
         model: opts.model,
         stream: true,
         messages: [{ role: 'system', content: opts.system }].concat(opts.messages)
-      }),
-      signal: opts.signal
-    });
+      };
+      if (includeUsage) body.stream_options = { include_usage: true };
+      if (includeMax && opts.maxTokens && opts.maxTokens > 0) body.max_tokens = opts.maxTokens;
+      var headers = { 'Content-Type': 'application/json' };
+      if (opts.apiKey) headers.Authorization = 'Bearer ' + opts.apiKey;
+      return await apiFetch(endpoint, {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify(body),
+        signal: opts.signal
+      }, opts.relayUrl);
+    }
+
+    var useUsage = true;
+    var useMax = true;
+    var res = null;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      res = await request(useUsage, useMax);
+      if (res.ok) break;
+      if (res.status !== 400) break;
+      var detail = await res.text();
+      var lowerDetail = detail.toLowerCase();
+      var changed = false;
+      if (useUsage && /stream_options|include_usage/.test(lowerDetail)) { useUsage = false; changed = true; }
+      if (useMax && /max_tokens|max_completion_tokens/.test(lowerDetail)) { useMax = false; changed = true; }
+      if (!changed) {
+        var msg = detail;
+        try {
+          var j = JSON.parse(detail);
+          msg = (j && j.error && j.error.message) || (j && j.message) || detail;
+        } catch (e) {}
+        msg = String(msg || '').slice(0, 320);
+        throw new Error('400 Bad Request' + (msg ? ' — ' + msg : ''));
+      }
+    }
     if (!res.ok) throw new Error(await errorText(res));
 
     var full = '';
+    var usageSeen = null;
     await readSSE(res, function (line) {
       if (line.indexOf('data:') !== 0) return;
       var data = line.slice(5).trim();
@@ -117,6 +221,21 @@
       var json;
       try { json = JSON.parse(data); } catch (e) { return; }
       if (json && json.error) throw new Error(json.error.message || 'OpenAI error');
+      if (json && json.usage) {
+        var u = json.usage;
+        var cached = 0;
+        if (u.prompt_tokens_details && typeof u.prompt_tokens_details.cached_tokens === 'number') cached = u.prompt_tokens_details.cached_tokens;
+        else if (typeof u.prompt_cache_hit_tokens === 'number') cached = u.prompt_cache_hit_tokens;
+        var prompt = typeof u.prompt_tokens === 'number' ? u.prompt_tokens : 0;
+        var completion = typeof u.completion_tokens === 'number' ? u.completion_tokens : 0;
+        usageSeen = {
+          promptTokens: prompt,
+          completionTokens: completion,
+          cachedTokens: cached,
+          totalTokens: typeof u.total_tokens === 'number' ? u.total_tokens : prompt + completion,
+          approximate: false
+        };
+      }
       var choice = json && json.choices && json.choices[0];
       var delta = choice && choice.delta;
       if (!delta) return;
@@ -135,6 +254,7 @@
         if (opts.onToken) opts.onToken(text);
       }
     });
+    if (usageSeen) safeReportUsage(opts, usageSeen);
     return full;
   }
 
@@ -156,7 +276,7 @@
 
   async function anthropicStream(opts) {
     var messages = mergeRoles(opts.messages);
-    var res = await fetch('https://api.anthropic.com/v1/messages', {
+    var res = await apiFetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -166,16 +286,20 @@
       },
       body: JSON.stringify({
         model: opts.model,
-        max_tokens: 4096,
+        max_tokens: (opts.maxTokens && opts.maxTokens > 0) ? opts.maxTokens : 4096,
         stream: true,
         system: opts.system,
         messages: messages
       }),
       signal: opts.signal
-    });
+    }, opts.relayUrl);
     if (!res.ok) throw new Error(await errorText(res));
 
     var full = '';
+    var usagePrompt = 0;
+    var usageCached = 0;
+    var usageCompletion = 0;
+    var usageSeen = false;
     await readSSE(res, function (line) {
       if (line.indexOf('data:') !== 0) return;
       var data = line.slice(5).trim();
@@ -184,6 +308,21 @@
       try { json = JSON.parse(data); } catch (e) { return; }
       if (json.type === 'error' && json.error) {
         throw new Error(json.error.message || 'Anthropic error');
+      }
+      if (json.type === 'message_start' && json.message && json.message.usage) {
+        var u = json.message.usage;
+        var input = typeof u.input_tokens === 'number' ? u.input_tokens : 0;
+        var cacheRead = typeof u.cache_read_input_tokens === 'number' ? u.cache_read_input_tokens : 0;
+        var cacheCreate = typeof u.cache_creation_input_tokens === 'number' ? u.cache_creation_input_tokens : 0;
+        usagePrompt += input + cacheRead + cacheCreate;
+        usageCached += cacheRead;
+        usageSeen = true;
+      }
+      if (json.type === 'message_delta' && json.usage) {
+        if (typeof json.usage.output_tokens === 'number') {
+          usageCompletion = json.usage.output_tokens;
+          usageSeen = true;
+        }
       }
       if (json.type === 'content_block_delta' && json.delta) {
         var text = '';
@@ -195,6 +334,15 @@
         }
       }
     });
+    if (usageSeen) {
+      safeReportUsage(opts, {
+        promptTokens: usagePrompt,
+        completionTokens: usageCompletion,
+        cachedTokens: usageCached,
+        totalTokens: usagePrompt + usageCompletion,
+        approximate: false
+      });
+    }
     return full;
   }
 
@@ -218,18 +366,23 @@
     while (contents.length && contents[0].role !== 'user') contents.shift();
     if (!contents.length) throw new Error('No messages to send.');
 
-    var res = await fetch(url, {
+    var contentBody = {
+      system_instruction: { parts: [{ text: opts.system }] },
+      contents: contents
+    };
+    if (opts.maxTokens && opts.maxTokens > 0) {
+      contentBody.generationConfig = { maxOutputTokens: opts.maxTokens };
+    }
+    var res = await apiFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: opts.system }] },
-        contents: contents
-      }),
+      body: JSON.stringify(contentBody),
       signal: opts.signal
-    });
+    }, opts.relayUrl);
     if (!res.ok) throw new Error(await errorText(res));
 
     var full = '';
+    var usageSeen = null;
     await readSSE(res, function (line) {
       if (line.indexOf('data:') !== 0) return;
       var data = line.slice(5).trim();
@@ -237,6 +390,19 @@
       var json;
       try { json = JSON.parse(data); } catch (e) { return; }
       if (json && json.error) throw new Error(json.error.message || 'Gemini error');
+      if (json && json.usageMetadata) {
+        var u = json.usageMetadata;
+        var prompt = typeof u.promptTokenCount === 'number' ? u.promptTokenCount : 0;
+        var completion = typeof u.candidatesTokenCount === 'number' ? u.candidatesTokenCount : 0;
+        var cached = typeof u.cachedContentTokenCount === 'number' ? u.cachedContentTokenCount : 0;
+        usageSeen = {
+          promptTokens: prompt,
+          completionTokens: completion,
+          cachedTokens: cached,
+          totalTokens: typeof u.totalTokenCount === 'number' ? u.totalTokenCount : prompt + completion,
+          approximate: false
+        };
+      }
       var cand = json && json.candidates && json.candidates[0];
       var parts = cand && cand.content && cand.content.parts;
       if (Array.isArray(parts)) {
@@ -251,6 +417,7 @@
         }
       }
     });
+    if (usageSeen) safeReportUsage(opts, usageSeen);
     return full;
   }
 
@@ -563,20 +730,41 @@
   async function streamChat(opts) {
     var meta = PROVIDERS[opts.provider];
     if (!meta) throw new Error('Unknown provider. Open Settings to choose one.');
+    var usageReported = false;
+    var wrapped = {};
+    Object.keys(opts).forEach(function (k) { wrapped[k] = opts[k]; });
+    wrapped.reportUsage = function (usage) {
+      if (usageReported || typeof opts.onUsage !== 'function') return;
+      usageReported = true;
+      try { opts.onUsage(usage); } catch (e) {}
+    };
     try {
-      if (opts.provider === 'demo') return await demoStream(opts);
-      if (!opts.apiKey) {
-        throw new Error('No API key yet. Open Settings and paste your ' + meta.label + ' key, or switch to Demo mode.');
+      var result;
+      if (opts.provider === 'demo') {
+        result = await demoStream(wrapped);
+      } else {
+        if (!opts.apiKey && opts.provider !== 'custom') {
+          throw new Error('No API key yet. Open Settings and paste your ' + meta.label + ' key, or switch to Demo mode.');
+        }
+        if (opts.provider === 'custom' && !normalizeCustomBase(opts.baseUrl)) {
+          throw new Error('No base URL yet. Open Settings and add your OpenAI-compatible base URL.');
+        }
+        if (!opts.model) throw new Error('No model set. Open Settings and add a model name.');
+        if (opts.provider === 'openai' || opts.provider === 'custom') result = await openaiStream(wrapped);
+        else if (opts.provider === 'anthropic') result = await anthropicStream(wrapped);
+        else if (opts.provider === 'gemini') result = await geminiStream(wrapped);
+        else throw new Error('Unknown provider: ' + opts.provider);
       }
-      if (!opts.model) throw new Error('No model set. Open Settings and add a model name.');
-      if (opts.provider === 'openai') return await openaiStream(opts);
-      if (opts.provider === 'anthropic') return await anthropicStream(opts);
-      if (opts.provider === 'gemini') return await geminiStream(opts);
-      throw new Error('Unknown provider: ' + opts.provider);
+      if (!usageReported && typeof opts.onUsage === 'function') {
+        var est = estimateUsage(opts, result);
+        if (opts.provider === 'demo') est.demo = true;
+        wrapped.reportUsage(est);
+      }
+      return result;
     } catch (err) {
       if (err && err.name === 'AbortError') throw err;
       if (err instanceof TypeError) {
-        throw new Error('Could not reach ' + meta.label + '. Check your internet connection and that your API key is correct. (' + err.message + ')');
+        throw new Error('Could not reach ' + meta.label + '. Check your internet connection' + (opts.provider === 'custom' ? ', base URL' : '') + ' and that your API key is correct. (' + err.message + ')');
       }
       throw err;
     }

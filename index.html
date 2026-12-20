@@ -343,7 +343,13 @@
             <option value="openai">OpenAI</option>
             <option value="anthropic">Anthropic (Claude)</option>
             <option value="gemini">Google Gemini</option>
+            <option value="custom">Custom (OpenAI-compatible)</option>
           </select>
+        </div>
+        <div class="field" id="baseUrlField" hidden>
+          <label for="baseUrlInput">Base URL</label>
+          <input id="baseUrlInput" type="text" placeholder="https://api.deepseek.com/v1" autocomplete="off" spellcheck="false">
+          <p class="field-hint">OpenAI-compatible endpoint. Bork calls /chat/completions on this URL.</p>
         </div>
         <div class="field" id="keyField">
           <label for="apiKeyInput">API key</label>
@@ -357,6 +363,33 @@
           <label for="modelInput">Model</label>
           <input id="modelInput" type="text" placeholder="e.g. gpt-4o-mini" autocomplete="off" spellcheck="false">
           <p class="field-hint" id="modelHint"></p>
+        </div>
+        <div class="field">
+          <label for="relayUrlInput">CORS relay URL (optional)</label>
+          <input id="relayUrlInput" type="text" placeholder="https://your-relay.workers.dev" autocomplete="off" spellcheck="false">
+          <p class="field-hint">Used only when the browser blocks a provider request (CORS). See relay/cloudflare-worker.js.</p>
+        </div>
+        <div class="backup-tools">
+          <div class="backup-heading">Agent limits &amp; cost</div>
+          <p class="field-hint">Optional caps for Auto runs. 0 means off or provider default. Prices are per 1M tokens.</p>
+          <div class="agent-settings-grid">
+            <label class="task-field">
+              <span class="task-field-label">Max output tokens / call</span>
+              <input id="maxOutputTokensInput" type="number" min="0" step="256" inputmode="numeric" placeholder="0">
+            </label>
+            <label class="task-field">
+              <span class="task-field-label">Token budget / Auto run</span>
+              <input id="agentTokenBudgetInput" type="number" min="0" step="1000" inputmode="numeric" placeholder="0">
+            </label>
+            <label class="task-field">
+              <span class="task-field-label">Input $ / 1M tokens</span>
+              <input id="inputPriceInput" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0">
+            </label>
+            <label class="task-field">
+              <span class="task-field-label">Output $ / 1M tokens</span>
+              <input id="outputPriceInput" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0">
+            </label>
+          </div>
         </div>
         <div class="field">
           <label for="memoryInput">Assistant memory</label>

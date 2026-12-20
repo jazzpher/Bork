@@ -194,15 +194,38 @@
 
   /* ---------- State loading ---------- */
 
+  function defaultSettings() {
+    return {
+      provider: 'demo',
+      apiKey: '',
+      model: '',
+      docsType: 'docx',
+      baseUrl: '',
+      relayUrl: '',
+      maxOutputTokens: 0,
+      agentTokenBudget: 0,
+      inputPrice: 0,
+      outputPrice: 0
+    };
+  }
+
   function sanitizeBackupSettings(raw) {
-    var out = { provider: 'demo', apiKey: '', model: '', docsType: 'docx' };
+    var out = defaultSettings();
     if (raw && typeof raw === 'object') {
       if (raw.provider && PROVIDERS[raw.provider]) out.provider = raw.provider;
       if (typeof raw.apiKey === 'string') out.apiKey = raw.apiKey;
       if (typeof raw.model === 'string') out.model = raw.model;
       if (raw.docsType === 'docx' || raw.docsType === 'pdf' || raw.docsType === 'pptx' || raw.docsType === 'xlsx') out.docsType = raw.docsType;
+      if (typeof raw.baseUrl === 'string') out.baseUrl = raw.baseUrl.trim().slice(0, 300);
+      if (typeof raw.relayUrl === 'string') out.relayUrl = raw.relayUrl.trim().slice(0, 300);
+      if (typeof raw.maxOutputTokens === 'number' && raw.maxOutputTokens >= 0) out.maxOutputTokens = Math.min(200000, Math.floor(raw.maxOutputTokens));
+      if (typeof raw.agentTokenBudget === 'number' && raw.agentTokenBudget >= 0) out.agentTokenBudget = Math.min(5000000, Math.floor(raw.agentTokenBudget));
+      if (typeof raw.inputPrice === 'number' && raw.inputPrice >= 0) out.inputPrice = Math.min(1000, raw.inputPrice);
+      if (typeof raw.outputPrice === 'number' && raw.outputPrice >= 0) out.outputPrice = Math.min(1000, raw.outputPrice);
     }
-    if (out.provider !== 'demo' && !out.model) out.model = PROVIDERS[out.provider].defaultModel || '';
+    if (out.provider !== 'demo' && out.provider !== 'custom' && !out.model) {
+      out.model = PROVIDERS[out.provider].defaultModel || '';
+    }
     return out;
   }
 
@@ -1516,6 +1539,25 @@
       card.appendChild(goal);
     }
 
+    if (run.usage && (run.usage.calls || 0) > 0) {
+      var usageEl = document.createElement('div');
+      usageEl.className = 'agent-usage';
+      var u = run.usage;
+      var inPrice = Number(state.settings.inputPrice) || 0;
+      var outPrice = Number(state.settings.outputPrice) || 0;
+      var cost = ((u.promptTokens || 0) / 1000000) * inPrice + ((u.completionTokens || 0) / 1000000) * outPrice;
+      var fmtNum = function (n) {
+        try { return Number(n || 0).toLocaleString(); } catch (e) { return String(n || 0); }
+      };
+      var bits = ['Tokens: ' + fmtNum(u.totalTokens) + ' (' + fmtNum(u.promptTokens) + ' in / ' + fmtNum(u.completionTokens) + ' out)'];
+      if (u.cachedTokens) bits.push('cached ' + fmtNum(u.cachedTokens));
+      if (u.calls) bits.push(u.calls + (u.calls === 1 ? ' call' : ' calls'));
+      if (u.approximate || u.demo) bits.push(u.demo ? 'demo est.' : 'est.');
+      if (cost > 0) bits.push('~$' + cost.toFixed(cost < 0.01 ? 4 : 3));
+      usageEl.textContent = bits.join(' · ');
+      card.appendChild(usageEl);
+    }
+
     if (run.steps && run.steps.length) {
       var stepsWrap = document.createElement('div');
       stepsWrap.className = 'agent-steps';
@@ -2808,11 +2850,15 @@
         provider: provider,
         apiKey: state.settings.apiKey,
         model: model,
+        baseUrl: state.settings.baseUrl,
+        relayUrl: state.settings.relayUrl,
+        maxTokens: state.settings.maxOutputTokens,
         system: systemFor(mode, docsType, autoPath),
         messages: history,
         mode: mode === 'auto' ? autoPath : mode,
         docsType: docsType,
         signal: state.abortController.signal,
+        onUsage: function () {},
         onToken: function (token) {
           if (!state.live || state.live.mode !== mode || state.live.convId !== convId) return;
           state.live.text += token;
@@ -3977,25 +4023,36 @@
 
   /* ---------- Settings modal ---------- */
 
-  function applyProviderToForm(provider, keepModel) {
+  function applyProviderToForm(provider, keepModel, keepBase) {
     var meta = PROVIDERS[provider] || PROVIDERS.demo;
     var isDemo = provider === 'demo';
+    var isCustom = provider === 'custom';
     providerSelect.value = provider;
     apiKeyInput.disabled = isDemo;
     modelInput.disabled = isDemo;
     toggleKeyBtn.disabled = isDemo;
     keyField.classList.toggle('disabled', isDemo);
     modelField.classList.toggle('disabled', isDemo);
+    var baseField = $('baseUrlField');
+    if (baseField) baseField.hidden = !isCustom;
+    var baseInput = $('baseUrlInput');
+    if (baseInput) {
+      baseInput.disabled = !isCustom;
+      if (isCustom && !keepBase) {
+        var savedBase = state.settings.provider === 'custom' ? state.settings.baseUrl : '';
+        baseInput.value = savedBase || '';
+      }
+    }
     apiKeyInput.placeholder = isDemo ? 'Not needed in Demo mode' : (meta.keyHint ? 'e.g. ' + meta.keyHint : 'Paste your API key');
     modelInput.placeholder = isDemo ? 'bork-demo' : (meta.modelsHint ? 'e.g. ' + meta.modelsHint : 'Model name');
     keyHint.textContent = isDemo
       ? 'Demo mode works without a key.'
-      : 'Stored only on this device — sent straight to ' + meta.label + '.';
+      : (isCustom ? 'Stored only on this device — sent only to your base URL.' : 'Stored only on this device — sent straight to ' + meta.label + '.');
     modelHint.textContent = isDemo
       ? 'Demo mode crafts local sample responses.'
       : (meta.modelsHint ? 'Suggested: ' + meta.modelsHint : '');
     if (!keepModel) {
-      modelInput.value = isDemo ? (state.settings.model || '') : (meta.defaultModel || '');
+      modelInput.value = isDemo ? (state.settings.model || '') : (isCustom ? '' : (meta.defaultModel || ''));
     }
   }
 
@@ -4007,13 +4064,19 @@
     apiKeyInput.value = s.apiKey || '';
     apiKeyInput.type = 'password';
     toggleKeyBtn.textContent = 'Show';
-    applyProviderToForm(s.provider, true);
+    if ($('baseUrlInput')) $('baseUrlInput').value = s.baseUrl || '';
+    applyProviderToForm(s.provider, true, true);
     if (s.provider !== 'demo') {
       modelInput.value = s.model || (PROVIDERS[s.provider] && PROVIDERS[s.provider].defaultModel) || '';
     } else {
       modelInput.value = s.model || '';
     }
     if (memoryInput) memoryInput.value = (state.memory || []).join('\n');
+    if ($('relayUrlInput')) $('relayUrlInput').value = s.relayUrl || '';
+    if ($('maxOutputTokensInput')) $('maxOutputTokensInput').value = s.maxOutputTokens ? String(s.maxOutputTokens) : '';
+    if ($('agentTokenBudgetInput')) $('agentTokenBudgetInput').value = s.agentTokenBudget ? String(s.agentTokenBudget) : '';
+    if ($('inputPriceInput')) $('inputPriceInput').value = s.inputPrice ? String(s.inputPrice) : '';
+    if ($('outputPriceInput')) $('outputPriceInput').value = s.outputPrice ? String(s.outputPrice) : '';
     openModal(settingsModal);
   }
 
@@ -4029,12 +4092,24 @@
     var model = modelInput.value.trim();
     var error = '';
     if (provider !== 'demo') {
-      if (!apiKey) {
+      if (provider !== 'custom' && !apiKey) {
         error = 'Add your API key, or switch to Demo mode.';
       } else if (!model) {
         model = meta.defaultModel || '';
         if (!model) error = 'Add a model name.';
       }
+    }
+    var baseUrl = $('baseUrlInput') ? $('baseUrlInput').value.trim() : '';
+    if (provider === 'custom') {
+      if (!/^https?:\/\/[^\s]+$/i.test(baseUrl)) error = 'Add a valid base URL starting with https:// (for example https://api.deepseek.com/v1).';
+    }
+    var relayUrl = $('relayUrlInput') ? $('relayUrlInput').value.trim() : '';
+    if (relayUrl && !/^https?:\/\/[^\s]+$/i.test(relayUrl)) error = 'The relay URL must start with https://.';
+    function readNum(id) {
+      var el = $(id);
+      if (!el) return 0;
+      var n = Number(el.value);
+      return isFinite(n) && n > 0 ? n : 0;
     }
     if (error) {
       settingsError.textContent = error;
@@ -4045,7 +4120,13 @@
       provider: provider,
       apiKey: apiKey,
       model: model || (meta.defaultModel || ''),
-      docsType: state.settings.docsType
+      docsType: state.settings.docsType,
+      baseUrl: baseUrl.replace(/\/+$/, ''),
+      relayUrl: relayUrl.replace(/\/+$/, ''),
+      maxOutputTokens: Math.floor(readNum('maxOutputTokensInput')),
+      agentTokenBudget: Math.floor(readNum('agentTokenBudgetInput')),
+      inputPrice: readNum('inputPriceInput'),
+      outputPrice: readNum('outputPriceInput')
     };
     if (memoryInput) {
       state.memory = memoryInput.value.split(/\r?\n+/).map(function (line) {
@@ -4065,7 +4146,7 @@
     if (!window.confirm('Clear all chats, tasks, notes, decisions, memory, workspace files and settings on this device? This cannot be undone.')) return;
     if (voice) cancelVoice();
     if (state.streaming) stopStreaming(true);
-    state.settings = { provider: 'demo', apiKey: '', model: '', docsType: 'docx' };
+    state.settings = defaultSettings();
     state.chats = {};
     MODE_ORDER.forEach(function (mode) {
       state.chats[mode] = { conversations: [], activeId: null };
@@ -4113,7 +4194,13 @@
           provider: state.settings.provider,
           apiKey: state.settings.apiKey,
           model: state.settings.model,
-          docsType: state.settings.docsType
+          docsType: state.settings.docsType,
+          baseUrl: state.settings.baseUrl,
+          relayUrl: state.settings.relayUrl,
+          maxOutputTokens: state.settings.maxOutputTokens,
+          agentTokenBudget: state.settings.agentTokenBudget,
+          inputPrice: state.settings.inputPrice,
+          outputPrice: state.settings.outputPrice
         },
         chats: state.chats,
         tasks: state.tasks,

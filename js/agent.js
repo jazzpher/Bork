@@ -3,6 +3,33 @@
   'use strict';
 
   var ctx = null;
+  var usageRun = null;
+
+  function recordUsage(run, usage) {
+    if (!run || !usage) return;
+    if (!run.usage) run.usage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0, calls: 0, approximate: false };
+    var u = run.usage;
+    var prompt = Math.max(0, Number(usage.promptTokens) || 0);
+    var completion = Math.max(0, Number(usage.completionTokens) || 0);
+    var cached = Math.max(0, Number(usage.cachedTokens) || 0);
+    var total = Math.max(0, Number(usage.totalTokens) || 0) || (prompt + completion);
+    u.promptTokens += prompt;
+    u.completionTokens += completion;
+    u.cachedTokens += cached;
+    u.totalTokens += total;
+    u.calls = (u.calls || 0) + 1;
+    if (usage.approximate) u.approximate = true;
+    if (usage.demo) u.demo = true;
+  }
+
+  function tokenBudgetHit(run) {
+    if (!run) return false;
+    var s = ctx && ctx.getSettings ? ctx.getSettings() : null;
+    var budget = s && s.agentTokenBudget ? Number(s.agentTokenBudget) : 0;
+    if (!budget || budget <= 0) return false;
+    var used = run.usage && run.usage.totalTokens ? run.usage.totalTokens : 0;
+    return (used - (run.usageBaseline || 0)) >= budget;
+  }
 
   var MAX_TOOL_CALLS_SHORT = 8;
   var MAX_TOOL_CALLS_LONG = 50;
@@ -1136,12 +1163,18 @@
       provider: provider,
       apiKey: s.apiKey,
       model: model,
+      baseUrl: s.baseUrl || '',
+      relayUrl: s.relayUrl || '',
+      maxTokens: s.maxOutputTokens || 0,
       system: system,
       messages: [{ role: 'user', content: prompt }],
       mode: 'auto',
       docsType: null,
       signal: signal,
-      onToken: null
+      onToken: null,
+      onUsage: function (usage) {
+        if (usageRun) recordUsage(usageRun, usage);
+      }
     });
     return String(text == null ? '' : text).trim();
   }
@@ -1687,7 +1720,7 @@
         'Fix instruction: ' + (run.reviseFix || 'Revise so every acceptance criterion passes.'),
         '',
         'Current draft (truncated):',
-        cap(run.finalDraft || '', 10000),
+        cap(run.finalDraft || '', run.horizon === 'long' ? 10000 : 6000),
         '',
         'Recent tool results:',
         observationsPrompt(run, 6),
@@ -2006,7 +2039,7 @@
       'Workspace files: ' + workspaceNames(),
       '',
       'Final answer (truncated if long):',
-      cap(content, 12000),
+      cap(content, run.horizon === 'long' ? 12000 : 6000),
       '',
       'Return ONLY this JSON:',
       '{',
@@ -2116,6 +2149,8 @@
       planned: false,
       isDemo: isDemo(),
       pauseRequested: false,
+      usage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0, calls: 0, approximate: false },
+      usageBaseline: 0,
       createdAt: now(),
       updatedAt: now()
     };
@@ -2148,6 +2183,12 @@
       notify(run, opts);
       return true;
     }
+    if (tokenBudgetHit(run)) {
+      run.status = 'paused';
+      run.budgetNote = 'Token budget reached — tap Continue';
+      notify(run, opts);
+      return true;
+    }
     return false;
   }
 
@@ -2169,6 +2210,7 @@
   }
 
   async function drive(run, opts) {
+    usageRun = run;
     try {
       if (!ctx) throw new Error('The agent is not ready.');
       if (opts.signal && opts.signal.aborted) throw makeAbortError();
@@ -2178,8 +2220,8 @@
         run.phase = 'plan';
         notify(run, opts);
         var plan = await planRun(run, opts);
-        if (handleInterrupt(run, opts)) return run;
         if (plan.needs_input) {
+          if (handleInterrupt(run, opts)) return run;
           run.kind = 'task';
           run.horizon = plan.horizon;
           run.path = plan.path;
@@ -2198,6 +2240,7 @@
         }
         applyPlanToRun(run, plan);
         notify(run, opts);
+        if (handleInterrupt(run, opts)) return run;
       }
 
       while (true) {
@@ -2518,8 +2561,10 @@
     if (!run) throw new Error('No agent run to resume.');
     opts = opts || {};
     if (run.budgetNote) {
+      var wasTokenBudget = /Token budget/i.test(run.budgetNote);
       run.toolCalls = 0;
       run.stepRuns = 0;
+      if (wasTokenBudget) run.usageBaseline = (run.usage && run.usage.totalTokens) || 0;
       run.budgetNote = '';
     }
     run.status = 'running';

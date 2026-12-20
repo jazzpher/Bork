@@ -11,10 +11,13 @@ To connect a real model, tap **Settings** (or the provider badge) and pick:
 - **OpenAI** — default model `gpt-4o-mini`
 - **Anthropic (Claude)** — default model `claude-sonnet-4-5`
 - **Google Gemini** — default model `gemini-2.5-flash`
+- **Custom (OpenAI-compatible)** — any `/chat/completions` endpoint such as DeepSeek, OpenRouter or Groq; enter its base URL (for example `https://api.deepseek.com/v1`), model name and API key if it needs one
 
 Paste your API key and a model name. The key is stored only in this browser's `localStorage` and requests go straight from your device to the provider. Nothing passes through a Bork server.
 
 > OpenAI and Anthropic keys are sent with browser-direct requests. Anthropic calls use the `anthropic-dangerous-direct-browser-access: true` header. Gemini uses the `alt=sse` streaming endpoint. If a provider blocks browser requests or you are offline, Bork shows the error and lets you switch back to Demo mode.
+>
+> Some OpenAI-compatible endpoints and GitHub log downloads block browser CORS. Optional **Settings → CORS relay URL** fixes that: deploy the tiny stateless Worker in `relay/cloudflare-worker.js`, paste its URL, and Bork only falls back to it when a direct request is blocked. Keys still stay in your browser; they pass through your relay only for those forwarded requests.
 
 ## Modes
 
@@ -44,10 +47,11 @@ Only **Auto** runs the agent loop; other modes stay single-pass.
 - **Loop:** planner → step worker → local tool calls → observations → final answer → self-verification → revision if needed. It works with OpenAI, Anthropic, Gemini and Demo mode.
 - **Short and long tasks:** quick tasks use up to 4 planned steps and a small budget; long multi-step tasks keep step checkpoints, pause/resume/stop, ask you when blocked, pause with **Continue** at budget limits, and survive reload (a running run becomes **Interrupted** and shows **Resume**). Runs execute only while the app is open; there is no background server.
 - **Tools (local only):** tasks (list/add/update/complete/delete), notes (list/add/update/delete), memory (list/add/remove), decisions (list/save/update/delete), chats (list/search/read), workspace files (list/read/write/delete), and a sandboxed JavaScript check (1.5 s timeout, no DOM or network).
-- **Verification:** deterministic checks come first (saved tasks/notes/decisions/artifacts, valid HTML/design, document title, fenced code, non-empty answer), then a verifier pass checks every acceptance criterion with evidence. Failed results are revised; after the revision limit the card shows **Needs attention** with the remaining issues instead of claiming success. Things that cannot be checked locally (live facts, subjective taste) are marked unchecked.
+- **Verification:** deterministic checks come first (saved tasks/notes/decisions/artifacts, valid HTML/design, document title, fenced code, non-empty answer), then a verifier pass checks every acceptance criterion with evidence. Failed results are revised; after the revision limit the card shows **Needs attention** with the remaining issues instead of claiming success. Things that cannot be checked locally (live facts, subjective taste) are marked unchecked. Short runs trim the verifier and revision draft limit to keep costs down.
+- **Token usage & limits:** the run card shows total tokens (input/output), cached tokens when the provider reports them, call count, and an estimated cost if you enter optional per-1M-token prices in Settings. Providers that don't report usage get a clear “est.” estimate. **Max output tokens / call** caps every model call, and **Token budget / Auto run** pauses a run with **Continue** when reached.
 - **Autonomy and Undo:** writes apply automatically with an activity log and per-change **Undo** plus **Undo all** (latest 20 operations). Deletes pause for an inline confirmation.
 - **Workspace:** files created by Auto live in **Workspace** (Auto bar). Open/preview, download or delete them; they are stored locally in `bork.workspace.v1`.
-- **Limits:** flat workspace filenames with `md/txt/html/css/js/json/csv` extensions, up to 40 files and 40,000 characters each; no web search or browsing; internal agent calls use strict JSON prompts with one repair retry.
+- **Limits:** flat workspace filenames with `md/txt/html/css/js/json/csv` extensions, up to 40 files and 40,000 characters each; no web search or browsing; internal agent calls use strict JSON prompts with one repair retry and a stable static system prompt for better provider cache hits.
 
 ## Composer and chat behaviour
 
@@ -78,15 +82,18 @@ Open **Settings → Local backup** to keep your data safe:
 | `styles.css` | Dark responsive theme, helper panels, design editor and mobile layout |
 | `js/markdown.js` | Small Markdown renderer (headings, lists, tables, code blocks) |
 | `js/export.js` | `.docx`, `.pptx`, `.xlsx`, print-to-PDF, CSV, design and animated slideshow helpers |
-| `js/providers.js` | OpenAI, Anthropic and Gemini streaming + Demo replies |
-| `js/agent.js` | Auto agent loop, JSON protocol, local tools, self-verification, workspace helpers, demo agent |
+| `js/providers.js` | OpenAI, Anthropic, Gemini, custom OpenAI-compatible streaming, usage capture + Demo replies |
+| `js/agent.js` | Auto agent loop, JSON protocol, local tools, self-verification, token tracking, workspace helpers, demo agent |
 | `js/app.js` | State, storage, attachments, voice input, memory, modes, agent UI, helpers, tasks, notes and settings |
+| `relay/cloudflare-worker.js` | Optional stateless CORS relay Worker for blocked provider/GitHub hosts |
 
 PDF and Office libraries load from jsDelivr (`pdfjs-dist`, `docx`, `xlsx`, `pptxgenjs`). Each export has a local fallback if a CDN script didn't load; PDF text extraction needs `pdfjs-dist`, so a PDF can still be attached and previewed as a file when its text isn't available.
 
 ## Privacy and limits
 
-- Chats, attachments, decisions, memory, tasks, notes, workspace files, Auto runs and settings are stored only in this browser (`bork.*` keys in `localStorage`). Large attached images are resized before being stored.
+- Chats, attachments, decisions, memory, tasks, notes, workspace files, Auto runs, usage counters and settings are stored only in this browser (`bork.*` keys in `localStorage`). Large attached images are resized before being stored.
+- Custom provider base URLs, optional relay URLs and optional token prices are saved with your settings. If you use the CORS relay, provider requests (including API keys) pass through your own Worker only when a direct request is blocked; the Worker keeps no logs.
+- Token counts come from provider usage fields when streaming reports them; otherwise Bork marks them as estimated. Cost is an estimate based on the optional prices you enter and may differ from your provider's bill.
 - Auto runs and workspace files count toward browser storage limits; large logs and older undo snapshots are capped. When storage is full, Bork shows a warning.
 - Auto tools are local only — no web access. Auto runs cannot execute while the tab is closed; paused or interrupted runs resume when you reopen the chat. Demo mode simulates the Auto loop locally.
 - Exported backups contain your API key in plain text; anyone with the file can use it. Keep backups private and delete old ones you no longer need.
