@@ -54,6 +54,16 @@
     });
   }
 
+  async function httpError(res) {
+    var err = new Error(await errorText(res));
+    err.status = res.status;
+    try {
+      var retryAfter = res.headers && res.headers.get('retry-after');
+      if (retryAfter) err.retryAfter = Number(retryAfter) || 0;
+    } catch (e) {}
+    return err;
+  }
+
   async function errorText(res) {
     var detail = '';
     try {
@@ -207,10 +217,12 @@
           msg = (j && j.error && j.error.message) || (j && j.message) || detail;
         } catch (e) {}
         msg = String(msg || '').slice(0, 320);
-        throw new Error('400 Bad Request' + (msg ? ' — ' + msg : ''));
+        var badReq = new Error('400 Bad Request' + (msg ? ' — ' + msg : ''));
+        badReq.status = 400;
+        throw badReq;
       }
     }
-    if (!res.ok) throw new Error(await errorText(res));
+    if (!res.ok) throw await httpError(res);
 
     var full = '';
     var usageSeen = null;
@@ -293,7 +305,7 @@
       }),
       signal: opts.signal
     }, opts.relayUrl);
-    if (!res.ok) throw new Error(await errorText(res));
+    if (!res.ok) throw await httpError(res);
 
     var full = '';
     var usagePrompt = 0;
@@ -379,7 +391,7 @@
       body: JSON.stringify(contentBody),
       signal: opts.signal
     }, opts.relayUrl);
-    if (!res.ok) throw new Error(await errorText(res));
+    if (!res.ok) throw await httpError(res);
 
     var full = '';
     var usageSeen = null;
@@ -731,29 +743,118 @@
     var meta = PROVIDERS[opts.provider];
     if (!meta) throw new Error('Unknown provider. Open Settings to choose one.');
     var usageReported = false;
+    var emitted = false;
     var wrapped = {};
     Object.keys(opts).forEach(function (k) { wrapped[k] = opts[k]; });
+    wrapped.onToken = function (token) {
+      if (token) emitted = true;
+      if (opts.onToken) opts.onToken(token);
+    };
     wrapped.reportUsage = function (usage) {
       if (usageReported || typeof opts.onUsage !== 'function') return;
       usageReported = true;
       try { opts.onUsage(usage); } catch (e) {}
     };
+
+    async function attempt(runOpts) {
+      if (runOpts.provider === 'demo') return await demoStream(wrapped);
+      var pMeta = PROVIDERS[runOpts.provider] || meta;
+      if (!runOpts.apiKey && runOpts.provider !== 'custom') {
+        throw new Error('No API key yet. Open Settings and paste your ' + pMeta.label + ' key, or switch to Demo mode.');
+      }
+      if (runOpts.provider === 'custom' && !normalizeCustomBase(runOpts.baseUrl)) {
+        throw new Error('No base URL yet. Open Settings and add your OpenAI-compatible base URL.');
+      }
+      if (!runOpts.model) throw new Error('No model set. Open Settings and add a model name.');
+      if (runOpts.provider === 'openai' || runOpts.provider === 'custom') return await openaiStream(wrapped);
+      if (runOpts.provider === 'anthropic') return await anthropicStream(wrapped);
+      if (runOpts.provider === 'gemini') return await geminiStream(wrapped);
+      throw new Error('Unknown provider: ' + runOpts.provider);
+    }
+
+    function retryable(err) {
+      if (!err || isAbortError(err)) return false;
+      if (err instanceof TypeError) return true;
+      var status = Number(err.status) || 0;
+      return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+    }
+
+    function buildOpts(p, k, m, b) {
+      var o = {};
+      Object.keys(opts).forEach(function (key) { o[key] = opts[key]; });
+      o.provider = p;
+      o.apiKey = k;
+      o.model = m;
+      o.baseUrl = b || '';
+      return o;
+    }
+
+    function rebuildWrapped(runOpts) {
+      wrapped = {};
+      Object.keys(opts).forEach(function (key) { wrapped[key] = opts[key]; });
+      wrapped.provider = runOpts.provider;
+      wrapped.apiKey = runOpts.apiKey;
+      wrapped.model = runOpts.model;
+      wrapped.baseUrl = runOpts.baseUrl || '';
+      wrapped.onToken = function (token) {
+        if (token) emitted = true;
+        if (opts.onToken) opts.onToken(token);
+      };
+      wrapped.reportUsage = function (usage) {
+        if (usageReported || typeof opts.onUsage !== 'function') return;
+        usageReported = true;
+        try { opts.onUsage(usage); } catch (e) {}
+      };
+    }
+
+    async function callWithRetries(runOpts) {
+      var lastErr = null;
+      for (var i = 0; i < 3; i++) {
+        emitted = false;
+        rebuildWrapped(runOpts);
+        if (i > 0) {
+          var wait = lastErr && lastErr.retryAfter ? Math.min(10, lastErr.retryAfter) * 1000 : 600 * i;
+          await sleep(wait);
+        }
+        try {
+          if (runOpts.provider === 'demo') return await demoStream(wrapped);
+          var pMeta = PROVIDERS[runOpts.provider] || meta;
+          if (!runOpts.apiKey && runOpts.provider !== 'custom') {
+            throw new Error('No API key yet. Open Settings and paste your ' + pMeta.label + ' key, or switch to Demo mode.');
+          }
+          if (runOpts.provider === 'custom' && !normalizeCustomBase(runOpts.baseUrl)) {
+            throw new Error('No base URL yet. Open Settings and add your OpenAI-compatible base URL.');
+          }
+          if (!runOpts.model) throw new Error('No model set. Open Settings and add a model name.');
+          if (runOpts.provider === 'openai' || runOpts.provider === 'custom') return await openaiStream(wrapped);
+          if (runOpts.provider === 'anthropic') return await anthropicStream(wrapped);
+          if (runOpts.provider === 'gemini') return await geminiStream(wrapped);
+          throw new Error('Unknown provider: ' + runOpts.provider);
+        } catch (err) {
+          lastErr = err;
+          if (emitted || !retryable(err) || i >= 2) throw err;
+        }
+      }
+      throw lastErr;
+    }
+
     try {
+      var optsForPrimary = buildOpts(opts.provider, opts.apiKey, opts.model, opts.baseUrl);
       var result;
-      if (opts.provider === 'demo') {
-        result = await demoStream(wrapped);
-      } else {
-        if (!opts.apiKey && opts.provider !== 'custom') {
-          throw new Error('No API key yet. Open Settings and paste your ' + meta.label + ' key, or switch to Demo mode.');
+      try {
+        result = await callWithRetries(optsForPrimary);
+      } catch (err) {
+        if (isAbortError(err) || emitted || !opts.fallback || !opts.fallback.provider || opts.fallback.provider === 'demo') throw err;
+        var fb = opts.fallback;
+        if (!PROVIDERS[fb.provider]) throw err;
+        var fbOpts = buildOpts(fb.provider, fb.apiKey || '', fb.model || PROVIDERS[fb.provider].defaultModel || '', '');
+        try {
+          result = await callWithRetries(fbOpts);
+        } catch (fberr) {
+          var combined = new Error('Primary provider failed (' + ((err && err.message) || err) + ') and fallback failed (' + ((fberr && fberr.message) || fberr) + ').');
+          combined.status = fberr.status || err.status;
+          throw combined;
         }
-        if (opts.provider === 'custom' && !normalizeCustomBase(opts.baseUrl)) {
-          throw new Error('No base URL yet. Open Settings and add your OpenAI-compatible base URL.');
-        }
-        if (!opts.model) throw new Error('No model set. Open Settings and add a model name.');
-        if (opts.provider === 'openai' || opts.provider === 'custom') result = await openaiStream(wrapped);
-        else if (opts.provider === 'anthropic') result = await anthropicStream(wrapped);
-        else if (opts.provider === 'gemini') result = await geminiStream(wrapped);
-        else throw new Error('Unknown provider: ' + opts.provider);
       }
       if (!usageReported && typeof opts.onUsage === 'function') {
         var est = estimateUsage(opts, result);
@@ -772,6 +873,7 @@
 
   window.BorkProviders = {
     PROVIDERS: PROVIDERS,
-    streamChat: streamChat
+    streamChat: streamChat,
+    apiFetch: apiFetch
   };
 })();

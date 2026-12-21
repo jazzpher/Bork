@@ -205,12 +205,25 @@
       maxOutputTokens: 0,
       agentTokenBudget: 0,
       inputPrice: 0,
-      outputPrice: 0
+      outputPrice: 0,
+      cachedPrice: 0,
+      fallbackProvider: '',
+      fallbackApiKey: '',
+      fallbackModel: '',
+      githubRepo: '',
+      githubBranch: 'main',
+      githubWorkflow: '',
+      githubToken: ''
     };
   }
 
-  function sanitizeBackupSettings(raw) {
+  function sanitizeBackupSettings(raw, current) {
     var out = defaultSettings();
+    if (current) {
+      out.apiKey = current.apiKey || '';
+      out.fallbackApiKey = current.fallbackApiKey || '';
+      out.githubToken = current.githubToken || '';
+    }
     if (raw && typeof raw === 'object') {
       if (raw.provider && PROVIDERS[raw.provider]) out.provider = raw.provider;
       if (typeof raw.apiKey === 'string') out.apiKey = raw.apiKey;
@@ -222,6 +235,14 @@
       if (typeof raw.agentTokenBudget === 'number' && raw.agentTokenBudget >= 0) out.agentTokenBudget = Math.min(5000000, Math.floor(raw.agentTokenBudget));
       if (typeof raw.inputPrice === 'number' && raw.inputPrice >= 0) out.inputPrice = Math.min(1000, raw.inputPrice);
       if (typeof raw.outputPrice === 'number' && raw.outputPrice >= 0) out.outputPrice = Math.min(1000, raw.outputPrice);
+      if (typeof raw.cachedPrice === 'number' && raw.cachedPrice >= 0) out.cachedPrice = Math.min(1000, raw.cachedPrice);
+      if (raw.fallbackProvider === 'openai' || raw.fallbackProvider === 'anthropic' || raw.fallbackProvider === 'gemini') out.fallbackProvider = raw.fallbackProvider;
+      if (typeof raw.fallbackApiKey === 'string') out.fallbackApiKey = raw.fallbackApiKey;
+      if (typeof raw.fallbackModel === 'string') out.fallbackModel = raw.fallbackModel.trim().slice(0, 120);
+      if (typeof raw.githubRepo === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(raw.githubRepo.trim())) out.githubRepo = raw.githubRepo.trim().slice(0, 140);
+      if (typeof raw.githubBranch === 'string' && raw.githubBranch.trim()) out.githubBranch = raw.githubBranch.trim().slice(0, 120);
+      if (typeof raw.githubWorkflow === 'string') out.githubWorkflow = raw.githubWorkflow.trim().slice(0, 160);
+      if (typeof raw.githubToken === 'string') out.githubToken = raw.githubToken;
     }
     if (out.provider !== 'demo' && out.provider !== 'custom' && !out.model) {
       out.model = PROVIDERS[out.provider].defaultModel || '';
@@ -618,6 +639,7 @@
     workspace: loadWorkspace(),
     autoChoice: 'auto',
     autoLast: '',
+    autoQueue: [],
     streaming: false,
     abortController: null,
     streamMode: null,
@@ -690,6 +712,9 @@
   var calendarGrid = $('calendarGrid');
   var calendarDay = $('calendarDay');
   var backupFileInput = $('backupFileInput');
+  var queueBar = $('queueBar');
+  var queueText = $('queueText');
+  var clearQueueBtn = $('clearQueueBtn');
 
   var editingNoteId = null;
   var editingTaskId = null;
@@ -1545,7 +1570,10 @@
       var u = run.usage;
       var inPrice = Number(state.settings.inputPrice) || 0;
       var outPrice = Number(state.settings.outputPrice) || 0;
-      var cost = ((u.promptTokens || 0) / 1000000) * inPrice + ((u.completionTokens || 0) / 1000000) * outPrice;
+      var cachedPrice = Number(state.settings.cachedPrice) || 0;
+      var cached = Math.min(u.promptTokens || 0, u.cachedTokens || 0);
+      var fresh = Math.max(0, (u.promptTokens || 0) - cached);
+      var cost = (fresh / 1000000) * inPrice + (cached / 1000000) * (cachedPrice || inPrice) + ((u.completionTokens || 0) / 1000000) * outPrice;
       var fmtNum = function (n) {
         try { return Number(n || 0).toLocaleString(); } catch (e) { return String(n || 0); }
       };
@@ -1860,6 +1888,41 @@
     scrollToBottom(false);
   }
 
+  function fallbackOptionForSettings(s) {
+    if (!s || !s.fallbackProvider || !PROVIDERS[s.fallbackProvider]) return null;
+    return {
+      provider: s.fallbackProvider,
+      apiKey: s.fallbackApiKey || '',
+      model: s.fallbackModel || PROVIDERS[s.fallbackProvider].defaultModel || ''
+    };
+  }
+
+  function queueAutoMessage(text, attachments) {
+    var t = String(text == null ? '' : text).trim();
+    var atts = Array.isArray(attachments) ? attachments.slice() : [];
+    if (!t && !atts.length) return false;
+    state.autoQueue.push({ text: t, attachments: atts });
+    updateQueueBar();
+    return true;
+  }
+
+  function updateQueueBar() {
+    if (!queueBar || !queueText) return;
+    var count = state.autoQueue.length;
+    queueBar.hidden = count === 0;
+    if (count) queueText.textContent = count + (count === 1 ? ' message' : ' messages') + ' queued — press Enter while Bork runs to add more';
+  }
+
+  function flushAutoQueue() {
+    if (!state.autoQueue.length || state.streaming || state.mode !== 'auto') return;
+    var next = state.autoQueue.shift();
+    updateQueueBar();
+    if (!next) return;
+    setTimeout(function () {
+      if (state.mode === 'auto' && !state.streaming) sendMessage(next.text, next.attachments);
+    }, 80);
+  }
+
   function applyAgentRunUpdate(msgId, run) {
     var conv = getActiveConversation('auto');
     if (!conv) return;
@@ -1923,6 +1986,7 @@
       text: text,
       attachments: attachments || [],
       autoChoice: state.autoChoice,
+      fallback: fallbackOptionForSettings(state.settings),
       signal: state.abortController.signal,
       onUpdate: function (run) { applyAgentRunUpdate(placeholder.id, run); }
     };
@@ -1952,6 +2016,11 @@
       updateComposerState();
       if (state.mode === 'auto') refreshAgentMessage(placeholder);
       if (chatsModal && !chatsModal.hidden) renderChatsList();
+      var endRun = placeholder.meta && placeholder.meta.agentRun;
+      var endStatus = endRun && endRun.status;
+      if (endStatus === 'done' || endStatus === 'partial' || endStatus === 'failed' || endStatus === 'stopped') {
+        flushAutoQueue();
+      }
     }
   }
 
@@ -1992,6 +2061,9 @@
       updateComposerState();
       if (state.mode === 'auto') refreshAgentMessage(msg);
       if (chatsModal && !chatsModal.hidden) renderChatsList();
+      if (run.status === 'done' || run.status === 'partial' || run.status === 'failed' || run.status === 'stopped') {
+        flushAutoQueue();
+      }
     }
   }
 
@@ -2853,6 +2925,7 @@
         baseUrl: state.settings.baseUrl,
         relayUrl: state.settings.relayUrl,
         maxTokens: state.settings.maxOutputTokens,
+        fallback: fallbackOptionForSettings(state.settings),
         system: systemFor(mode, docsType, autoPath),
         messages: history,
         mode: mode === 'auto' ? autoPath : mode,
@@ -4077,6 +4150,16 @@
     if ($('agentTokenBudgetInput')) $('agentTokenBudgetInput').value = s.agentTokenBudget ? String(s.agentTokenBudget) : '';
     if ($('inputPriceInput')) $('inputPriceInput').value = s.inputPrice ? String(s.inputPrice) : '';
     if ($('outputPriceInput')) $('outputPriceInput').value = s.outputPrice ? String(s.outputPrice) : '';
+    if ($('cachedPriceInput')) $('cachedPriceInput').value = s.cachedPrice ? String(s.cachedPrice) : '';
+    if ($('fallbackProviderSelect')) $('fallbackProviderSelect').value = s.fallbackProvider || '';
+    if ($('fallbackModelInput')) $('fallbackModelInput').value = s.fallbackModel || '';
+    if ($('fallbackApiKeyInput')) $('fallbackApiKeyInput').value = s.fallbackApiKey || '';
+    if ($('githubRepoInput')) $('githubRepoInput').value = s.githubRepo || '';
+    if ($('githubBranchInput')) $('githubBranchInput').value = s.githubBranch || 'main';
+    if ($('githubWorkflowInput')) $('githubWorkflowInput').value = s.githubWorkflow || '';
+    if ($('githubTokenInput')) $('githubTokenInput').value = s.githubToken || '';
+    if ($('backupIncludeKeysCheckbox')) $('backupIncludeKeysCheckbox').checked = true;
+    if ($('backupPassphraseInput')) $('backupPassphraseInput').value = '';
     openModal(settingsModal);
   }
 
@@ -4105,6 +4188,24 @@
     }
     var relayUrl = $('relayUrlInput') ? $('relayUrlInput').value.trim() : '';
     if (relayUrl && !/^https?:\/\/[^\s]+$/i.test(relayUrl)) error = 'The relay URL must start with https://.';
+    var fallbackProvider = $('fallbackProviderSelect') ? $('fallbackProviderSelect').value : '';
+    var fallbackApiKey = $('fallbackApiKeyInput') ? $('fallbackApiKeyInput').value.trim() : '';
+    var fallbackModel = $('fallbackModelInput') ? $('fallbackModelInput').value.trim() : '';
+    if (fallbackProvider) {
+      if (!PROVIDERS[fallbackProvider]) error = 'Unknown fallback provider.';
+      else if (!fallbackApiKey) error = 'Add the fallback provider API key, or set Fallback provider to None.';
+      else if (!fallbackModel) {
+        fallbackModel = PROVIDERS[fallbackProvider].defaultModel || '';
+        if (!fallbackModel) error = 'Add a fallback model name.';
+      }
+    }
+    var githubRepo = $('githubRepoInput') ? $('githubRepoInput').value.trim() : '';
+    if (githubRepo && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(githubRepo)) error = 'GitHub repo must look like owner/repo.';
+    var githubBranch = $('githubBranchInput') ? $('githubBranchInput').value.trim() : '';
+    githubBranch = githubBranch || 'main';
+    var githubWorkflow = $('githubWorkflowInput') ? $('githubWorkflowInput').value.trim() : '';
+    var githubToken = $('githubTokenInput') ? $('githubTokenInput').value.trim() : '';
+    if (githubRepo && !githubToken) error = 'Add a GitHub token for the configured repo, or clear the repo.';
     function readNum(id) {
       var el = $(id);
       if (!el) return 0;
@@ -4126,7 +4227,15 @@
       maxOutputTokens: Math.floor(readNum('maxOutputTokensInput')),
       agentTokenBudget: Math.floor(readNum('agentTokenBudgetInput')),
       inputPrice: readNum('inputPriceInput'),
-      outputPrice: readNum('outputPriceInput')
+      outputPrice: readNum('outputPriceInput'),
+      cachedPrice: readNum('cachedPriceInput'),
+      fallbackProvider: fallbackProvider,
+      fallbackApiKey: fallbackApiKey,
+      fallbackModel: fallbackModel,
+      githubRepo: githubRepo,
+      githubBranch: githubBranch,
+      githubWorkflow: githubWorkflow,
+      githubToken: githubToken
     };
     if (memoryInput) {
       state.memory = memoryInput.value.split(/\r?\n+/).map(function (line) {
@@ -4158,6 +4267,7 @@
     state.workspace = [];
     state.autoChoice = 'auto';
     state.autoLast = '';
+    state.autoQueue = [];
     editingDecisionId = null;
     editingTaskId = null;
     taskViewMode = 'list';
@@ -4178,30 +4288,48 @@
     closeModal(chatsModal);
     if (workspaceModal) closeModal(workspaceModal);
     updateWorkspaceCount();
+    updateQueueBar();
     clearPendingAttachments();
     applyView();
     toast('All data cleared');
   }
 
   function exportBackup() {
+    var includeKeys = $('backupIncludeKeysCheckbox') ? !!$('backupIncludeKeysCheckbox').checked : true;
+    var passphrase = $('backupPassphraseInput') ? $('backupPassphraseInput').value : '';
+    var s = state.settings;
+    var exportedSettings = {
+      provider: s.provider,
+      apiKey: s.apiKey,
+      model: s.model,
+      docsType: s.docsType,
+      baseUrl: s.baseUrl,
+      relayUrl: s.relayUrl,
+      maxOutputTokens: s.maxOutputTokens,
+      agentTokenBudget: s.agentTokenBudget,
+      inputPrice: s.inputPrice,
+      outputPrice: s.outputPrice,
+      cachedPrice: s.cachedPrice,
+      fallbackProvider: s.fallbackProvider,
+      fallbackApiKey: s.fallbackApiKey,
+      fallbackModel: s.fallbackModel,
+      githubRepo: s.githubRepo,
+      githubBranch: s.githubBranch,
+      githubWorkflow: s.githubWorkflow,
+      githubToken: s.githubToken
+    };
+    if (!includeKeys) {
+      delete exportedSettings.apiKey;
+      delete exportedSettings.fallbackApiKey;
+      delete exportedSettings.githubToken;
+    }
     var payload = {
       app: 'Bork',
       kind: 'bork-backup',
       version: 1,
       exportedAt: new Date().toISOString(),
       data: {
-        settings: {
-          provider: state.settings.provider,
-          apiKey: state.settings.apiKey,
-          model: state.settings.model,
-          docsType: state.settings.docsType,
-          baseUrl: state.settings.baseUrl,
-          relayUrl: state.settings.relayUrl,
-          maxOutputTokens: state.settings.maxOutputTokens,
-          agentTokenBudget: state.settings.agentTokenBudget,
-          inputPrice: state.settings.inputPrice,
-          outputPrice: state.settings.outputPrice
-        },
+        settings: exportedSettings,
         chats: state.chats,
         tasks: state.tasks,
         notes: state.notes,
@@ -4210,8 +4338,70 @@
         workspace: state.workspace
       }
     };
-    EX.downloadText(JSON.stringify(payload, null, 2), 'bork-backup-' + todayISO() + '.json', 'application/json;charset=utf-8');
+    var text = JSON.stringify(payload, null, 2);
+    if (passphrase) {
+      encryptBackupText(text, passphrase).then(function (encrypted) {
+        EX.downloadText(encrypted, 'bork-backup-' + todayISO() + '.enc.json', 'application/json;charset=utf-8');
+        toast('Encrypted backup exported');
+      }).catch(function (err) {
+        toast((err && err.message) ? err.message : 'Could not encrypt backup');
+      });
+      return;
+    }
+    EX.downloadText(text, 'bork-backup-' + todayISO() + '.json', 'application/json;charset=utf-8');
     toast('Backup exported');
+  }
+
+  function bytesToBase64(bytes) {
+    var bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function base64ToBytes(text) {
+    var bin = atob(text);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function backupCryptoKey(passphrase, salt) {
+    var enc = new TextEncoder();
+    var baseKey = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+    return await crypto.subtle.deriveKey({
+      name: 'PBKDF2',
+      salt: salt,
+      iterations: 100000,
+      hash: 'SHA-256'
+    }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+
+  async function encryptBackupText(text, passphrase) {
+    if (!window.crypto || !crypto.subtle) throw new Error('Encryption is not available in this browser.');
+    var salt = crypto.getRandomValues(new Uint8Array(16));
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var key = await backupCryptoKey(passphrase, salt);
+    var cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, new TextEncoder().encode(text));
+    return JSON.stringify({
+      app: 'Bork',
+      kind: 'bork-backup-encrypted',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      salt: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+      data: bytesToBase64(new Uint8Array(cipher))
+    }, null, 2);
+  }
+
+  async function decryptBackupText(text, passphrase) {
+    if (!window.crypto || !crypto.subtle) throw new Error('Decryption is not available in this browser.');
+    var obj = JSON.parse(text);
+    var salt = base64ToBytes(obj.salt || '');
+    var iv = base64ToBytes(obj.iv || '');
+    var data = base64ToBytes(obj.data || '');
+    var key = await backupCryptoKey(passphrase, salt);
+    var plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, data);
+    return JSON.parse(new TextDecoder().decode(plain));
   }
 
   function normalizeBackup(parsed) {
@@ -4226,7 +4416,7 @@
       throw new Error('The backup is incomplete or damaged.');
     }
     return {
-      settings: sanitizeBackupSettings(data.settings),
+      settings: sanitizeBackupSettings(data.settings, state.settings),
       chats: sanitizeChatStore(data.chats),
       tasks: sanitizeBackupTasks(data.tasks),
       notes: sanitizeBackupNotes(data.notes),
@@ -4246,8 +4436,32 @@
       } catch (e) {
         throw new Error('That file isn\'t valid JSON.');
       }
+      if (parsed && parsed.kind === 'bork-backup-encrypted') {
+        var plain = null;
+        var lastError = '';
+        for (var tryCount = 0; tryCount < 3; tryCount++) {
+          var phrase = window.prompt(lastError ? 'Wrong passphrase — try again:' : 'Enter the backup passphrase:');
+          if (phrase === null) return;
+          if (!phrase) {
+            lastError = 'Passphrase is required.';
+            continue;
+          }
+          try {
+            plain = await decryptBackupText(text, phrase);
+            break;
+          } catch (err) {
+            lastError = 'Wrong passphrase or damaged backup.';
+          }
+        }
+        if (!plain) throw new Error(lastError || 'Could not decrypt this backup.');
+        parsed = plain;
+      }
       var data = normalizeBackup(parsed);
-      if (!window.confirm('Replace all chats, tasks, notes, decisions, memory and settings on this device with this backup? This cannot be undone.')) return;
+      var confirmMsg = 'Replace all chats, tasks, notes, decisions, memory, workspace and settings on this device with this backup? This cannot be undone.';
+      if (data.settings.apiKey && state.settings.apiKey && data.settings.apiKey !== state.settings.apiKey) {
+        confirmMsg += ' It will also replace your current API key.';
+      }
+      if (!window.confirm(confirmMsg)) return;
       state.settings = data.settings;
       state.chats = data.chats;
       state.tasks = data.tasks;
@@ -4858,10 +5072,31 @@
     input.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        if (state.streaming) return;
+        if (state.streaming) {
+          if (state.mode === 'auto' && state.live && state.live.agent && !voice) {
+            var qText = input.value.trim();
+            var qAtts = pendingAttachments.slice();
+            if (qText || qAtts.length) {
+              queueAutoMessage(qText, qAtts);
+              input.value = '';
+              autoGrow();
+              clearPendingAttachments();
+              toast('Queued for the next Auto run');
+            }
+          }
+          return;
+        }
         submitComposer();
       }
     });
+
+    if (clearQueueBtn) {
+      clearQueueBtn.addEventListener('click', function () {
+        state.autoQueue = [];
+        updateQueueBar();
+        toast('Queue cleared');
+      });
+    }
 
     $('taskForm').addEventListener('submit', function (e) {
       e.preventDefault();

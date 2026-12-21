@@ -225,6 +225,10 @@
         <div id="messages" class="messages" aria-live="polite"></div>
         <div id="emptyState" class="empty-state"></div>
         <div class="composer-wrap">
+          <div id="queueBar" class="queue-bar" hidden>
+            <span id="queueText" class="queue-text"></span>
+            <button type="button" id="clearQueueBtn" class="btn small ghost">Clear queue</button>
+          </div>
           <div id="voiceBar" class="voice-bar" hidden>
             <span class="voice-dot" aria-hidden="true"></span>
             <span id="voiceTranscript" class="voice-transcript empty" role="status" aria-live="polite">Listening…</span>
@@ -389,6 +393,55 @@
               <span class="task-field-label">Output $ / 1M tokens</span>
               <input id="outputPriceInput" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0">
             </label>
+            <label class="task-field">
+              <span class="task-field-label">Cached input $ / 1M tokens</span>
+              <input id="cachedPriceInput" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0">
+            </label>
+          </div>
+        </div>
+        <div class="backup-tools">
+          <div class="backup-heading">Fallback &amp; retries</div>
+          <p class="field-hint">Retries 429 / 5xx / network errors up to 3 times. If the primary fails before replying, Bork tries this fallback (OpenAI, Anthropic or Gemini).</p>
+          <div class="agent-settings-grid">
+            <label class="task-field">
+              <span class="task-field-label">Fallback provider</span>
+              <select id="fallbackProviderSelect">
+                <option value="">None</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic (Claude)</option>
+                <option value="gemini">Google Gemini</option>
+              </select>
+            </label>
+            <label class="task-field">
+              <span class="task-field-label">Fallback model</span>
+              <input id="fallbackModelInput" type="text" placeholder="e.g. gpt-4o-mini" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="task-field helper-span">
+              <span class="task-field-label">Fallback API key</span>
+              <input id="fallbackApiKeyInput" type="password" placeholder="Optional fallback provider key" autocomplete="off">
+            </label>
+          </div>
+        </div>
+        <div class="backup-tools">
+          <div class="backup-heading">GitHub repo &amp; Actions tests</div>
+          <p class="field-hint">Optional. Bork reads repo files, pushes edits to a temporary <code>bork-agent-…</code> branch, triggers a workflow and checks its logs. Use a fine-grained token limited to this repo (Contents + Actions: read/write).</p>
+          <div class="agent-settings-grid">
+            <label class="task-field">
+              <span class="task-field-label">Repo (owner/name)</span>
+              <input id="githubRepoInput" type="text" placeholder="owner/repo" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="task-field">
+              <span class="task-field-label">Base branch</span>
+              <input id="githubBranchInput" type="text" placeholder="main" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="task-field">
+              <span class="task-field-label">Workflow file</span>
+              <input id="githubWorkflowInput" type="text" placeholder="tests.yml" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="task-field">
+              <span class="task-field-label">GitHub token</span>
+              <input id="githubTokenInput" type="password" placeholder="github_pat_…" autocomplete="off">
+            </label>
           </div>
         </div>
         <div class="field">
@@ -401,7 +454,17 @@
         </div>
         <div class="backup-tools">
           <div class="backup-heading">Local backup</div>
-          <p class="field-hint">One JSON file with chats, tasks, notes, decisions, memory and settings — including your API key. Keep it private.</p>
+          <p class="field-hint">One file with chats, tasks, notes, decisions, memory, workspace and settings. Keep it private.</p>
+          <div class="agent-settings-grid">
+            <label class="task-field">
+              <span class="task-field-label">Encryption passphrase (optional)</span>
+              <input id="backupPassphraseInput" type="password" placeholder="Empty = plain JSON backup" autocomplete="off">
+            </label>
+            <label class="task-field task-checkbox-field">
+              <input id="backupIncludeKeysCheckbox" type="checkbox" checked>
+              <span class="task-field-label">Include API keys in backup</span>
+            </label>
+          </div>
           <div class="helper-actions">
             <button type="button" id="exportBackupBtn" class="btn small ghost">Export backup</button>
             <button type="button" id="importBackupBtn" class="btn small ghost">Import backup</button>

@@ -10,7 +10,8 @@ const ALLOWED_HOSTS = [
   'generativelanguage.googleapis.com',
   'api.deepseek.com',
   'api.github.com',
-  'pipelines.actions.githubusercontent.com'
+  'pipelines.actions.githubusercontent.com',
+  'html.duckduckgo.com'
 ];
 
 const FORWARD_HEADERS = [
