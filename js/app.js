@@ -214,7 +214,8 @@
       githubBranch: 'main',
       githubWorkflow: '',
       githubToken: '',
-      autoResume: true
+      autoResume: true,
+      runnerUrl: ''
     };
   }
 
@@ -245,6 +246,7 @@
       if (typeof raw.githubWorkflow === 'string') out.githubWorkflow = raw.githubWorkflow.trim().slice(0, 160);
       if (typeof raw.githubToken === 'string') out.githubToken = raw.githubToken;
       if (typeof raw.autoResume === 'boolean') out.autoResume = raw.autoResume;
+      if (typeof raw.runnerUrl === 'string') out.runnerUrl = raw.runnerUrl.trim().slice(0, 300);
     }
     if (out.provider !== 'demo' && out.provider !== 'custom' && !out.model) {
       out.model = PROVIDERS[out.provider].defaultModel || '';
@@ -1753,12 +1755,37 @@
       pText.className = 'agent-pending-text';
       pText.textContent = run.pending.label || 'Confirm this action?';
       pApproval.appendChild(pText);
+      if (run.pending.diff && Array.isArray(run.pending.diff.lines)) {
+        if (run.pending.diff.isNew) {
+          var newNote = document.createElement('div');
+          newNote.className = 'agent-diff-note';
+          newNote.textContent = 'New file in Workspace — review the diff before it is written.';
+          pApproval.appendChild(newNote);
+        }
+        var diffBox = document.createElement('pre');
+        diffBox.className = 'agent-diff';
+        diffBox.setAttribute('aria-label', 'Diff for ' + (run.pending.diff.path || 'workspace file'));
+        run.pending.diff.lines.forEach(function (line) {
+          var row = document.createElement('span');
+          var ch = line.charAt(0);
+          row.className = 'agent-diff-line' + (ch === '+' ? ' add' : ch === '-' ? ' del' : (ch === ' ' ? ' ctx' : ' meta'));
+          row.textContent = line || ' ';
+          diffBox.appendChild(row);
+        });
+        pApproval.appendChild(diffBox);
+        if (run.pending.diff.truncated) {
+          var truncNote = document.createElement('div');
+          truncNote.className = 'agent-diff-note';
+          truncNote.textContent = 'Large diff — the card shows part of it; the whole file is applied if you tap Apply.';
+          pApproval.appendChild(truncNote);
+        }
+      }
       var pActions = document.createElement('div');
       pActions.className = 'agent-pending-actions';
       pActions.appendChild(makeAgentButton(run.pending.confirmLabel || 'Confirm', 'primary', function () {
         handleAgentAction('approve', msg.id, true);
       }));
-      pActions.appendChild(makeAgentButton('Skip', 'ghost', function () {
+      pActions.appendChild(makeAgentButton(run.pending.rejectLabel || 'Skip', 'ghost', function () {
         handleAgentAction('approve', msg.id, false);
       }));
       pApproval.appendChild(pActions);
@@ -4212,6 +4239,7 @@
     if ($('githubWorkflowInput')) $('githubWorkflowInput').value = s.githubWorkflow || '';
     if ($('githubTokenInput')) $('githubTokenInput').value = s.githubToken || '';
     if ($('autoResumeCheckbox')) $('autoResumeCheckbox').checked = s.autoResume !== false;
+    if ($('runnerUrlInput')) $('runnerUrlInput').value = s.runnerUrl || '';
     if ($('backupIncludeKeysCheckbox')) $('backupIncludeKeysCheckbox').checked = true;
     if ($('backupPassphraseInput')) $('backupPassphraseInput').value = '';
     openModal(settingsModal);
@@ -4260,6 +4288,8 @@
     var githubWorkflow = $('githubWorkflowInput') ? $('githubWorkflowInput').value.trim() : '';
     var githubToken = $('githubTokenInput') ? $('githubTokenInput').value.trim() : '';
     var autoResume = $('autoResumeCheckbox') ? $('autoResumeCheckbox').checked : true;
+    var runnerUrl = $('runnerUrlInput') ? $('runnerUrlInput').value.trim() : '';
+    if (runnerUrl && !/^https?:\/\/[^\s]+$/i.test(runnerUrl)) error = 'The code runner URL must start with https:// or http://.';
     if (githubRepo && !githubToken) error = 'Add a GitHub token for the configured repo, or clear the repo.';
     function readNum(id) {
       var el = $(id);
@@ -4291,7 +4321,8 @@
       githubBranch: githubBranch,
       githubWorkflow: githubWorkflow,
       githubToken: githubToken,
-      autoResume: autoResume
+      autoResume: autoResume,
+      runnerUrl: runnerUrl.replace(/\/+$/, '')
     };
     if (memoryInput) {
       state.memory = memoryInput.value.split(/\r?\n+/).map(function (line) {
@@ -5245,6 +5276,28 @@
       apiKeyInput.type = show ? 'text' : 'password';
       toggleKeyBtn.textContent = show ? 'Hide' : 'Show';
     });
+
+    var githubImportBtn = $('githubImportBtn');
+    if (githubImportBtn) {
+      githubImportBtn.addEventListener('click', async function () {
+        if (!window.BorkAgent || !window.BorkAgent.TOOLS || !window.BorkAgent.TOOLS.github_import_repo) return;
+        var original = githubImportBtn.textContent;
+        githubImportBtn.disabled = true;
+        githubImportBtn.textContent = 'Importing…';
+        try {
+          var res = await window.BorkAgent.TOOLS.github_import_repo.run({});
+          if (res && res.ok) {
+            toast(res.summary ? String(res.summary).split('\n')[0] : 'Repo imported into Workspace');
+          } else {
+            toast((res && res.error) ? res.error : 'Import failed');
+          }
+        } catch (err) {
+          toast((err && err.message) ? err.message : 'Import failed');
+        }
+        githubImportBtn.disabled = false;
+        githubImportBtn.textContent = original;
+      });
+    }
 
     if ($('exportBackupBtn')) $('exportBackupBtn').addEventListener('click', exportBackup);
     if ($('importBackupBtn')) {

@@ -158,6 +158,138 @@
     return '+' + added + ' -' + removed + ' lines';
   }
 
+  function buildUnifiedDiff(path, beforeText, afterText) {
+    var a = String(beforeText == null ? '' : beforeText).replace(/\r\n/g, '\n').split('\n');
+    var b = String(afterText == null ? '' : afterText).replace(/\r\n/g, '\n').split('\n');
+    var MAX_IN = 500;
+    var truncated = false;
+    if (a.length > MAX_IN) { a = a.slice(0, MAX_IN); truncated = true; }
+    if (b.length > MAX_IN) { b = b.slice(0, MAX_IN); truncated = true; }
+    var start = 0;
+    while (start < a.length && start < b.length && a[start] === b[start]) start++;
+    var endA = a.length;
+    var endB = b.length;
+    while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+    var midA = a.slice(start, endA);
+    var midB = b.slice(start, endB);
+    var mid = [];
+    var added = 0;
+    var removed = 0;
+    var n = midA.length;
+    var m = midB.length;
+    var i, j, x, y;
+    if (n * m <= 200000) {
+      var dp = [];
+      for (i = 0; i <= n; i++) dp.push(new Uint16Array(m + 1));
+      for (i = n - 1; i >= 0; i--) {
+        for (j = m - 1; j >= 0; j--) {
+          dp[i][j] = midA[i] === midB[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+      }
+      i = 0;
+      j = 0;
+      while (i < n && j < m) {
+        if (midA[i] === midB[j]) { mid.push(' ' + midA[i]); i++; j++; }
+        else if (dp[i + 1][j] >= dp[i][j + 1]) { mid.push('-' + midA[i]); i++; }
+        else { mid.push('+' + midB[j]); j++; }
+      }
+      while (i < n) { mid.push('-' + midA[i]); i++; }
+      while (j < m) { mid.push('+' + midB[j]); j++; }
+    } else {
+      for (x = 0; x < n; x++) mid.push('-' + midA[x]);
+      for (y = 0; y < m; y++) mid.push('+' + midB[y]);
+    }
+    mid.forEach(function (line) {
+      if (line.charAt(0) === '+') added++;
+      else if (line.charAt(0) === '-') removed++;
+    });
+    var full = [];
+    var k;
+    for (k = 0; k < start; k++) full.push(' ' + a[k]);
+    for (k = 0; k < mid.length; k++) full.push(mid[k]);
+    for (k = endA; k < a.length; k++) full.push(' ' + a[k]);
+    var keep = new Array(full.length);
+    for (k = 0; k < full.length; k++) {
+      if (full[k].charAt(0) === '+' || full[k].charAt(0) === '-') {
+        for (var d = Math.max(0, k - 2); d <= Math.min(full.length - 1, k + 2); d++) keep[d] = true;
+      }
+    }
+    var lines = [];
+    var skipping = false;
+    for (k = 0; k < full.length; k++) {
+      if (keep[k] || full.length <= 60) {
+        if (skipping) { lines.push('…'); skipping = false; }
+        lines.push(full[k]);
+      } else {
+        skipping = true;
+      }
+    }
+    if (skipping) lines.push('…');
+    var MAX_OUT = 160;
+    if (lines.length > MAX_OUT) {
+      lines = lines.slice(0, MAX_OUT);
+      lines.push('… diff truncated');
+      truncated = true;
+    }
+    return { lines: lines, added: added, removed: removed, truncated: truncated, changed: added + removed > 0 };
+  }
+
+  function previewWriteArtifact(args) {
+    args = args && typeof args === 'object' ? args : {};
+    var path = normalizeArtifactPath(args.path);
+    if (!path) return null;
+    var content = String(args.content == null ? '' : args.content);
+    if (!content.trim() || content.length > MAX_ARTIFACT_CHARS) return null;
+    var existing = findArtifact(path);
+    if (!existing && workspaceFiles().length >= MAX_ARTIFACT_FILES) return null;
+    var before = existing ? String(existing.content || '') : '';
+    var diff = buildUnifiedDiff(path, before, content);
+    return {
+      path: path,
+      isNew: !existing,
+      added: diff.added,
+      removed: diff.removed,
+      lines: diff.lines,
+      truncated: diff.truncated,
+      changed: diff.changed
+    };
+  }
+
+  function approvalNeeded(run, name, args) {
+    var def = TOOLS[name];
+    if (!def) return null;
+    if (def.risk === 'destructive') {
+      return {
+        type: 'approval',
+        tool: name,
+        args: args || {},
+        label: pendingApprovalLabel(name, args || {}),
+        confirmLabel: confirmLabelFor(name)
+      };
+    }
+    if (name === 'write_artifact') {
+      var preview = previewWriteArtifact(args || {});
+      if (!preview || !preview.changed) return null;
+      return {
+        type: 'approval',
+        tool: name,
+        args: args || {},
+        label: (preview.isNew ? 'New file: ' : 'Update file: ') + preview.path + '  (+' + preview.added + ' -' + preview.removed + ' lines)',
+        confirmLabel: 'Apply',
+        rejectLabel: 'Reject',
+        diff: {
+          path: preview.path,
+          isNew: preview.isNew,
+          added: preview.added,
+          removed: preview.removed,
+          truncated: preview.truncated,
+          lines: preview.lines
+        }
+      };
+    }
+    return null;
+  }
+
   function buildAttachmentsSummary(attachments) {
     if (!Array.isArray(attachments) || !attachments.length) return '';
     var parts = [];
@@ -1282,6 +1414,230 @@
         return { ok: true, summary: cap(lines.join('\n'), 2000) };
       }
     },
+    github_import_repo: {
+      risk: 'write',
+      label: 'Imported GitHub repo files',
+      argsHint: '{ ref?, path?, limit? }',
+      desc: 'Copy text files from the configured GitHub repo (base branch by default) into the local Workspace so they can be edited and pushed back',
+      run: async function (args) {
+        var cfg;
+        try { cfg = githubConfig(); } catch (err) { return bad(err.message); }
+        var ref = String(args.ref || cfg.branch).trim() || cfg.branch;
+        var prefix = String(args.path || '').replace(/^\/+|\/+$/g, '');
+        var maxImport = Math.min(40, Math.max(1, Number(args.limit) || 40));
+        var tree = await githubRequest('GET', '/repos/' + cfg.repo + '/git/trees/' + encodePath(ref) + '?recursive=1', null, false, null);
+        var blobs = (tree && Array.isArray(tree.tree) ? tree.tree : []).filter(function (item) {
+          if (!item || item.type !== 'blob' || !item.path) return false;
+          if (prefix && item.path !== prefix && item.path.indexOf(prefix + '/') !== 0) return false;
+          if (!normalizeArtifactPath(item.path)) return false;
+          if (item.size && item.size > MAX_ARTIFACT_CHARS * 4) return false;
+          return true;
+        });
+        var state = getState();
+        if (!Array.isArray(state.workspace)) state.workspace = [];
+        var imported = [];
+        var skipped = 0;
+        for (var i = 0; i < blobs.length && imported.length < maxImport; i++) {
+          var path = normalizeArtifactPath(blobs[i].path);
+          var existing = findArtifact(path);
+          if (!existing && state.workspace.length >= MAX_ARTIFACT_FILES) { skipped++; continue; }
+          var blobData;
+          try {
+            blobData = await githubRequest('GET', '/repos/' + cfg.repo + '/git/blobs/' + blobs[i].sha, null, false, null);
+          } catch (err) { skipped++; continue; }
+          var text = '';
+          try { text = decodeB64Utf8(String((blobData && blobData.content) || '').replace(/\n/g, '')); } catch (e) { skipped++; continue; }
+          if (/\u0000/.test(text) || !text.trim()) { skipped++; continue; }
+          text = text.slice(0, MAX_ARTIFACT_CHARS);
+          var entry = { path: path, kind: artifactKindFor(path), title: path, content: text, updatedAt: now() };
+          if (existing) state.workspace[state.workspace.indexOf(existing)] = entry;
+          else state.workspace.push(entry);
+          imported.push(path);
+        }
+        ctx.saveWorkspace();
+        if (!imported.length) return bad('No importable text files found' + (prefix ? ' under ' + prefix : '') + ' (allowed: md/txt/html/css/js/json/csv, max 40 files).');
+        return {
+          ok: true,
+          summary: cap('Imported ' + imported.length + ' file' + (imported.length === 1 ? '' : 's') + ' into Workspace from ' + cfg.repo + ' @ ' + ref + (skipped ? ' (' + skipped + ' skipped)' : '') + ':\n' + imported.join('\n'), 2400)
+        };
+      }
+    },
+    github_push_workspace: {
+      risk: 'write',
+      label: 'Pushed workspace to a GitHub commit',
+      argsHint: '{ message?, title?, body?, draft?, paths?, openPr? }',
+      desc: 'Push workspace files to the temporary bork-agent-… branch as ONE commit (Git Data API) and open a pull request into the base branch',
+      run: async function (args, run) {
+        var cfg;
+        try { cfg = githubConfig(); } catch (err) { return bad(err.message); }
+        var files = workspaceFiles();
+        if (Array.isArray(args.paths) && args.paths.length) {
+          var wanted = args.paths.map(function (p) { return normalizeArtifactPath(p); });
+          files = files.filter(function (f) { return wanted.indexOf(f.path) !== -1; });
+        }
+        if (!files.length) return bad('Workspace has no files to push.');
+        var branchInfo;
+        try { branchInfo = await githubEnsureTempBranch(cfg, run || { id: 'ws' + Date.now().toString(36) }); } catch (err) { return bad('Could not prepare temp branch: ' + err.message); }
+        var branch = branchInfo.branch;
+        var headRef = await githubRequest('GET', '/repos/' + cfg.repo + '/git/ref/heads/' + encodePath(branch), null, false, null);
+        var headSha = headRef && headRef.object && headRef.object.sha;
+        if (!headSha) return bad('Could not read the temp branch SHA.');
+        var headCommit = await githubRequest('GET', '/repos/' + cfg.repo + '/git/commits/' + headSha, null, false, null);
+        var baseTree = headCommit && headCommit.tree ? headCommit.tree.sha : '';
+        if (!baseTree) return bad('Could not read the temp branch tree.');
+        var treeEntries = [];
+        for (var i = 0; i < files.length; i++) {
+          var blob = await githubRequest('POST', '/repos/' + cfg.repo + '/git/blobs', {
+            content: String(files[i].content || ''),
+            encoding: 'utf-8'
+          }, false, null);
+          if (!blob || !blob.sha) return bad('Could not create a blob for ' + files[i].path);
+          treeEntries.push({ path: files[i].path, mode: '100644', type: 'blob', sha: blob.sha });
+        }
+        var newTree = await githubRequest('POST', '/repos/' + cfg.repo + '/git/trees', { base_tree: baseTree, tree: treeEntries }, false, null);
+        if (!newTree || !newTree.sha) return bad('Could not create the git tree.');
+        var message = trimText(args.message, 200) || ('Update ' + files.length + ' workspace file' + (files.length === 1 ? '' : 's') + ' from Bork');
+        var commit = await githubRequest('POST', '/repos/' + cfg.repo + '/git/commits', { message: message, tree: newTree.sha, parents: [headSha] }, false, null);
+        if (!commit || !commit.sha) return bad('Could not create the commit.');
+        await githubRequest('PATCH', '/repos/' + cfg.repo + '/git/refs/heads/' + encodePath(branch), { sha: commit.sha, force: false }, false, null);
+        if (run) run.githubBranch = branch;
+        var commitShort = commit.sha.slice(0, 7);
+        var prLine = '';
+        if (args.openPr !== false) {
+          var title = trimText(args.title, 200) || message;
+          var prBody = String(args.body == null ? '' : args.body).trim() || ('Pushed from Bork Workspace: ' + files.map(function (f) { return f.path; }).join(', '));
+          var pr = null;
+          try {
+            pr = await githubRequest('POST', '/repos/' + cfg.repo + '/pulls', { title: title, head: branch, base: cfg.branch, body: cap(prBody, 6000) }, false, null);
+          } catch (err) {
+            if (!/already exists/i.test(err.message || '')) return bad('Commit ' + commitShort + ' pushed, but opening the PR failed: ' + err.message);
+            var existing = await githubRequest('GET', '/repos/' + cfg.repo + '/pulls?state=open&head=' + encodeURIComponent(cfg.repo.split('/')[0] + ':' + branch), null, false, null);
+            if (Array.isArray(existing) && existing.length) pr = existing[0];
+          }
+          if (pr && pr.number) {
+            if (run) run.githubPr = { number: pr.number, url: pr.html_url || '' };
+            prLine = ' · PR #' + pr.number + (pr.html_url ? ' ' + pr.html_url : '');
+          }
+        }
+        return {
+          ok: true,
+          summary: 'Pushed ' + files.length + ' file' + (files.length === 1 ? '' : 's') + ' to ' + cfg.repo + ' ' + branch + ' as commit ' + commitShort + prLine
+        };
+      }
+    },
+    github_pr_comments: {
+      risk: 'read',
+      label: 'Read GitHub pull request feedback',
+      argsHint: '{ number? }',
+      desc: 'Read review comments, reviews, conversation comments and failing checks on a pull request opened by this run',
+      run: async function (args, run) {
+        var cfg;
+        try { cfg = githubConfig(); } catch (err) { return bad(err.message); }
+        var number = String(args.number || (run && run.githubPr && run.githubPr.number) || '').trim();
+        if (!/^\d+$/.test(number)) return bad('number is required. Open a pull request first or pass the PR number.');
+        var pr = await githubRequest('GET', '/repos/' + cfg.repo + '/pulls/' + number, null, false, null);
+        var lines = ['PR #' + number + ' — ' + pr.state + (pr.draft ? ' (draft)' : '') + (pr.html_url ? ' — ' + pr.html_url : '')];
+        var comments = await githubRequest('GET', '/repos/' + cfg.repo + '/pulls/' + number + '/comments?per_page=50', null, false, null);
+        var list = Array.isArray(comments) ? comments : [];
+        if (list.length) {
+          lines.push('Review comments (' + list.length + '):');
+          list.slice(0, 25).forEach(function (c) {
+            var where = c.path ? (c.path + (c.line || c.original_line ? ':' + (c.line || c.original_line) : '')) : 'general';
+            lines.push('- [comment ' + c.id + '] ' + (c.user && c.user.login ? c.user.login : 'reviewer') + ' on ' + where + ': ' + cap(String(c.body || '').replace(/\s+/g, ' '), 260));
+          });
+          if (list.length > 25) lines.push('… and ' + (list.length - 25) + ' more comments');
+        } else {
+          lines.push('Review comments: none');
+        }
+        var reviews = await githubRequest('GET', '/repos/' + cfg.repo + '/pulls/' + number + '/reviews?per_page=20', null, false, null);
+        var reviewList = Array.isArray(reviews) ? reviews.filter(function (r) { return r && r.body && String(r.body).trim(); }) : [];
+        if (reviewList.length) {
+          lines.push('Reviews:');
+          reviewList.slice(0, 10).forEach(function (r) {
+            lines.push('- ' + (r.user && r.user.login ? r.user.login : 'reviewer') + ' (' + (r.state || 'COMMENTED') + '): ' + cap(String(r.body || '').replace(/\s+/g, ' '), 260));
+          });
+        }
+        var issueComments = await githubRequest('GET', '/repos/' + cfg.repo + '/issues/' + number + '/comments?per_page=30', null, false, null);
+        var conv = Array.isArray(issueComments) ? issueComments : [];
+        if (conv.length) {
+          lines.push('Conversation comments:');
+          conv.slice(-10).forEach(function (c) {
+            lines.push('- ' + (c.user && c.user.login ? c.user.login : 'user') + ': ' + cap(String(c.body || '').replace(/\s+/g, ' '), 220));
+          });
+        }
+        try {
+          var checks = await githubRequest('GET', '/repos/' + cfg.repo + '/commits/' + pr.head.sha + '/check-runs?per_page=20', null, false, null);
+          var runs = checks && Array.isArray(checks.check_runs) ? checks.check_runs : [];
+          var failing = runs.filter(function (r) { return r.conclusion && r.conclusion !== 'success' && r.conclusion !== 'neutral' && r.conclusion !== 'skipped'; });
+          if (failing.length) {
+            lines.push('Failing checks:');
+            failing.slice(0, 10).forEach(function (r) { lines.push('- ' + r.name + ': ' + r.status + ' / ' + (r.conclusion || 'pending')); });
+          } else if (runs.length) {
+            lines.push('Checks: all ' + runs.length + ' green or pending');
+          }
+        } catch (e) {}
+        return { ok: true, summary: cap(lines.join('\n'), 2600) };
+      }
+    },
+    github_reply_pr_comment: {
+      risk: 'write',
+      label: 'Replied on a GitHub pull request',
+      argsHint: '{ commentId, body, number? }',
+      desc: 'Reply in a pull request review comment thread with what changed',
+      run: async function (args, run) {
+        var cfg;
+        try { cfg = githubConfig(); } catch (err) { return bad(err.message); }
+        var number = String(args.number || (run && run.githubPr && run.githubPr.number) || '').trim();
+        var commentId = String(args.commentId || '').trim();
+        var body = trimText(args.body, 2000);
+        if (!/^\d+$/.test(number)) return bad('number is required (pass the PR number).');
+        if (!/^\d+$/.test(commentId)) return bad('commentId must be the numeric id from github_pr_comments.');
+        if (!body) return bad('body is required.');
+        var reply = await githubRequest('POST', '/repos/' + cfg.repo + '/pulls/' + number + '/comments/' + commentId + '/replies', { body: body }, false, null);
+        return { ok: true, summary: 'Replied to review comment ' + commentId + (reply && reply.html_url ? ': ' + reply.html_url : '') };
+      }
+    },
+    run_command: {
+      risk: 'read',
+      label: 'Ran a command on the code runner',
+      argsHint: '{ command, timeoutMs? }',
+      desc: 'Run a shell command (for example "node --test") on the optional remote code runner with the workspace files; returns exit code, stdout and stderr. Needs a Code runner URL in Settings',
+      run: async function (args) {
+        var s = providerSettings();
+        var url = String(s.runnerUrl || '').trim();
+        if (!/^https?:\/\/[^\s]+$/i.test(url)) return bad('No code runner URL set. Open Settings → Code runner and paste your runner URL (see relay/runner-server.js).');
+        var command = String(args.command || '').trim();
+        if (!command) return bad('command is required.');
+        if (command.length > 500) return bad('command is too long (max 500 characters).');
+        var timeoutMs = Math.min(60000, Math.max(1000, Number(args.timeoutMs) || 20000));
+        var files = workspaceFiles().map(function (f) { return { path: f.path, content: String(f.content || '') }; });
+        if (!files.length) return bad('Workspace is empty — write files before running a command.');
+        var total = 0;
+        for (var i = 0; i < files.length; i++) total += files[i].content.length;
+        if (total > 500000) return bad('Workspace is too large to send to the runner (max 500,000 characters).');
+        var res;
+        try {
+          res = await window.BorkProviders.apiFetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: command, files: files, timeoutMs: timeoutMs })
+          });
+        } catch (err) {
+          return bad('Runner request failed: ' + ((err && err.message) || err) + '. Check the runner URL and that the service is running.');
+        }
+        if (!res.ok) return bad('Runner returned HTTP ' + res.status + '.');
+        var data = null;
+        try { data = await res.json(); } catch (e) {}
+        if (!data || typeof data !== 'object') return bad('Runner returned an unreadable response.');
+        var exitCode = typeof data.exitCode === 'number' ? data.exitCode : null;
+        var summary = ['exit code: ' + (exitCode === null ? 'unknown' : exitCode) + (data.timedOut ? ' (timed out)' : '')];
+        if (data.stdout) summary.push('stdout:\n' + cap(String(data.stdout), 1300));
+        if (data.stderr) summary.push('stderr:\n' + cap(String(data.stderr), 1300));
+        var text = cap(summary.join('\n'), 2800);
+        if (exitCode === 0) return { ok: true, summary: text };
+        return { ok: false, error: text };
+      }
+    },
     run_js: {
       risk: 'read',
       label: 'Ran JavaScript',
@@ -1639,8 +1995,9 @@
       'Never claim an action succeeded unless a tool result confirms it.',
       'When a request is ambiguous and a wrong guess would be costly, ask the user with the ask_user action instead of guessing.',
       'When you use web_search or web_fetch, cite the source as a Markdown link with its URL in the final answer. Never invent facts or URLs that were not in the tool results.',
-      'For code tasks: write real files into the workspace (folders allowed, e.g. src/app.js) with write_artifact, then verify them with run_js before finishing. run_js supports await, console.log, and require("./other.js") for other workspace .js/.json files.',
-      'GitHub tools: index the repo with github_repo_tree and github_search_code, read files, write edits only to the temporary bork-agent-… branch (never the base branch), test with github_run_workflow → github_run_status → github_run_logs (fix and retry up to 3 times), then open a pull request with github_create_pr and check it with github_pr_status.',
+      'For code tasks: write real files into the workspace (folders allowed, e.g. src/app.js) with write_artifact, then verify them with run_js before finishing. run_js supports await, console.log, and require("./other.js") for other workspace .js/.json files. If a code runner URL is configured, run_command can run shell commands such as "node --test" on the workspace files (watch the exit code and read stdout/stderr).',
+      'Every workspace write_artifact pauses for the user to review a diff first (Apply / Reject). If the user rejects a diff, the file was NOT written — revise the change and try again or explain.',
+      'GitHub tools: index the repo with github_repo_tree and github_search_code, read files, write edits only to the temporary bork-agent-… branch (never the base branch), test with github_run_workflow → github_run_status → github_run_logs (fix and retry up to 3 times), then open a pull request with github_create_pr and check it with github_pr_status. To edit several repo files at once: github_import_repo → edit in the workspace → github_push_workspace (one commit + PR). To answer review feedback: github_pr_comments → fix files → github_push_workspace or github_write_file → github_reply_pr_comment.',
       'Write user-facing text (goal, step titles, done_when, summaries, questions, notes) in the same language as the user request, including Taglish or Filipino. Keep JSON keys and tool names in English.',
       'When asked for JSON, return ONLY one valid JSON object with no commentary or code fences.',
       '',
@@ -2821,15 +3178,10 @@
                 notify(run, opts);
                 continue;
               }
-              if (def.risk === 'destructive') {
-                run.pending = {
-                  type: 'approval',
-                  tool: action.tool,
-                  args: action.args || {},
-                  label: pendingApprovalLabel(action.tool, action.args || {}),
-                  confirmLabel: confirmLabelFor(action.tool),
-                  stepId: step.id
-                };
+              var stepApproval = approvalNeeded(run, action.tool, action.args || {});
+              if (stepApproval) {
+                stepApproval.stepId = step.id;
+                run.pending = stepApproval;
                 run.status = 'awaiting_approval';
                 notify(run, opts);
                 return run;
@@ -2986,15 +3338,10 @@
                 revToolCount++;
                 continue;
               }
-              if (rDef.risk === 'destructive') {
-                run.pending = {
-                  type: 'approval',
-                  tool: rAction.tool,
-                  args: rAction.args || {},
-                  label: pendingApprovalLabel(rAction.tool, rAction.args || {}),
-                  confirmLabel: confirmLabelFor(rAction.tool),
-                  stepId: null
-                };
+              var revApproval = approvalNeeded(run, rAction.tool, rAction.args || {});
+              if (revApproval) {
+                revApproval.stepId = null;
+                run.pending = revApproval;
                 run.status = 'awaiting_approval';
                 notify(run, opts);
                 return run;
@@ -3123,8 +3470,20 @@
       await executeToolAndRecord(run, pending.tool, pending.args || {}, pending.stepId || null);
       recordArtifacts(run);
     } else {
-      pushLog(run, { tool: pending.tool, label: toolLabel(pending.tool), detail: 'Skipped by user', ok: false });
-      appendObservation(run, { tool: pending.tool, ok: false, text: 'User skipped this action.', stepId: pending.stepId || null });
+      var isWrite = pending.tool === 'write_artifact';
+      var writePath = (pending.args && pending.args.path) ? String(pending.args.path) : 'the file';
+      pushLog(run, {
+        tool: pending.tool,
+        label: isWrite ? 'Rejected workspace write' : toolLabel(pending.tool),
+        detail: isWrite ? ('Rejected ' + writePath + ' — not written') : 'Skipped by user',
+        ok: false
+      });
+      appendObservation(run, {
+        tool: pending.tool,
+        ok: false,
+        text: isWrite ? ('User rejected the diff for ' + writePath + '. The file was NOT written. Revise the change and try again.') : 'User skipped this action.',
+        stepId: pending.stepId || null
+      });
     }
     run.status = 'paused';
     return { ok: true };

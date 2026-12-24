@@ -447,6 +447,20 @@
               <input id="githubTokenInput" type="password" placeholder="github_pat_…" autocomplete="off">
             </label>
           </div>
+          <div class="helper-actions">
+            <button type="button" id="githubImportBtn" class="btn small ghost">Import repo into Workspace</button>
+          </div>
+          <p class="field-hint">Import copies repo text files (md/txt/html/css/js/json/csv) into Workspace so the agent can edit several files and push them together with <code>github_push_workspace</code> (one commit + one pull request).</p>
+        </div>
+        <div class="backup-tools">
+          <div class="backup-heading">Code runner (optional)</div>
+          <p class="field-hint">Optional. Paste the URL of your own code runner (see <code>relay/runner-server.js</code>) and the agent can run shell commands like <code>node --test</code> on the Workspace files and get exit code, stdout and stderr. Without it, the agent uses the sandboxed JavaScript runner.</p>
+          <div class="agent-settings-grid">
+            <label class="task-field helper-span">
+              <span class="task-field-label">Code runner URL</span>
+              <input id="runnerUrlInput" type="text" placeholder="http://localhost:8787/run" autocomplete="off" spellcheck="false">
+            </label>
+          </div>
         </div>
         <div class="field">
           <label for="memoryInput">Assistant memory</label>

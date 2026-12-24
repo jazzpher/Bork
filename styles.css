@@ -3175,6 +3175,50 @@ a {
   overflow-wrap: anywhere;
 }
 
+.agent-diff {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0b0f18;
+  max-height: 260px;
+  overflow: auto;
+  font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-diff-line {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.agent-diff-line.add {
+  color: #7ee0a1;
+  background: rgba(87, 217, 138, 0.1);
+}
+
+.agent-diff-line.del {
+  color: #ff9db0;
+  background: rgba(255, 107, 129, 0.1);
+}
+
+.agent-diff-line.ctx {
+  color: rgba(232, 236, 244, 0.72);
+}
+
+.agent-diff-line.meta {
+  color: rgba(232, 236, 244, 0.5);
+  font-style: italic;
+}
+
+.agent-diff-note {
+  font-size: 11.5px;
+  color: rgba(232, 236, 244, 0.65);
+  overflow-wrap: anywhere;
+}
+
 .agent-pending-actions,
 .agent-choices {
   display: flex;
