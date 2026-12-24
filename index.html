@@ -397,6 +397,10 @@
               <span class="task-field-label">Cached input $ / 1M tokens</span>
               <input id="cachedPriceInput" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0">
             </label>
+            <label class="task-field task-checkbox-field helper-span">
+              <input id="autoResumeCheckbox" type="checkbox" checked>
+              <span class="task-field-label">Auto-resume interrupted runs when Bork reopens</span>
+            </label>
           </div>
         </div>
         <div class="backup-tools">
@@ -424,7 +428,7 @@
         </div>
         <div class="backup-tools">
           <div class="backup-heading">GitHub repo &amp; Actions tests</div>
-          <p class="field-hint">Optional. Bork reads repo files, pushes edits to a temporary <code>bork-agent-…</code> branch, triggers a workflow and checks its logs. Use a fine-grained token limited to this repo (Contents + Actions: read/write).</p>
+          <p class="field-hint">Optional. Bork indexes the repo, reads files, pushes edits to a temporary <code>bork-agent-…</code> branch, can open a pull request, triggers a workflow and checks its logs. Use a fine-grained token limited to this repo (Contents, Pull requests and Actions: read/write; Metadata: read for code search).</p>
           <div class="agent-settings-grid">
             <label class="task-field">
               <span class="task-field-label">Repo (owner/name)</span>
@@ -514,7 +518,7 @@
         </button>
       </div>
       <div class="modal-body">
-        <p class="chats-sub">Files Bork created in Auto mode — stored only on this device.</p>
+        <p class="chats-sub">Files Bork created in Auto or Code mode — stored only on this device.</p>
         <div id="workspaceList" class="workspace-list"></div>
       </div>
     </div>

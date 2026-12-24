@@ -23,7 +23,7 @@ Paste your API key and a model name. The key is stored only in this browser's `l
 
 - **Auto** — your full agent. Bork plans the request, uses local tools (tasks, notes, memory, decisions, chats, workspace files, JS check), checks its own work, revises if needed, and shows a run card with steps, activity, Undo and a verification checklist. It picks a path (Chat, Code, Docs, Letters, Design, Decision, Video, Personal or Workspace) without making you switch tabs; the path bar shows what it picked, and you can tap a different path to override the next message.
 - **Chat** — general questions, writing, planning and ideas.
-- **Code** — code generation, debugging and explanations. Code blocks get **Copy** and, for HTML, a live **Preview** button.
+- **Code** — your coding agent. Runs the same plan → tools → verify loop as Auto, focused on code: plans the change, writes files into Workspace (folders allowed, e.g. `src/app.js`), runs JavaScript checks with `run_js` (async/await and `require` of workspace modules) and shows what it verified. Code blocks get **Copy** and, for HTML, a live **Preview** button.
 - **Docs** — pick a format above the composer:
   - **Word** → real `.docx` download (falls back to a Word-compatible `.doc` if the docx library cannot load).
   - **PDF** → opens a clean print view with **Print → Save as PDF** (falls back to downloading a printable HTML file if pop-ups are blocked).
@@ -42,19 +42,19 @@ Paste your API key and a model name. The key is stored only in this browser's `l
 
 ## Auto agent
 
-Only **Auto** runs the agent loop; other modes stay single-pass.
+Only **Auto** and **Code** run the agent loop; other modes stay single-pass.
 
 - **Loop:** planner → step worker → local tool calls → observations → final answer → self-verification → revision if needed. It works with OpenAI, Anthropic, Gemini, custom OpenAI-compatible providers and Demo mode. Failed calls retry up to 3 times on 429 / 5xx / network errors; if the primary fails before replying, an optional fallback provider can take over.
 - **Web research:** `web_search` (DuckDuckGo) and `web_fetch` (any http/https URL) tools; when used, the agent is asked to cite sources as Markdown links. Some sites block browser CORS, so add the optional CORS relay URL.
-- **GitHub repo & Actions tests:** optional settings for owner/repo, base branch, workflow file and a fine-grained GitHub token. The agent can list/read repo files, write edits only to a temporary `bork-agent-…` branch (never the base branch), trigger the workflow, check run/job status and read job logs, then iterate on failures.
+- **GitHub repo & Actions tests:** optional settings for owner/repo, base branch, workflow file and a fine-grained GitHub token. The agent can index the whole repo with `github_repo_tree` and `github_search_code`, list/read files, write edits only to a temporary `bork-agent-…` branch (never the base branch), trigger the workflow, check run/job status and read job logs, open a pull request with `github_create_pr` and check it with `github_pr_status` (state, mergeability, checks), then iterate on failures.
 - **Queued Auto messages:** while an Auto run is active, type a follow-up and press **Enter** to queue it; it starts automatically after the current run finishes (or is stopped). **Clear queue** removes waiting messages.
-- **Short and long tasks:** quick tasks use up to 4 planned steps and a small budget; long multi-step tasks keep step checkpoints, pause/resume/stop, ask you when blocked, pause with **Continue** at budget limits, and survive reload (a running run becomes **Interrupted** and shows **Resume**). Runs execute only while the app is open; there is no background server.
-- **Tools (local only):** tasks (list/add/update/complete/delete), notes (list/add/update/delete), memory (list/add/remove), decisions (list/save/update/delete), chats (list/search/read), workspace files (list/read/write/delete), and a sandboxed JavaScript check (1.5 s timeout, no DOM or network).
+- **Short and long tasks:** quick tasks use up to 4 planned steps and a small budget; long multi-step tasks keep step checkpoints, pause/resume/stop, ask you when blocked, pause with **Continue** at budget limits, and survive reload (a running run becomes **Interrupted** and shows **Resume**; with **Auto-resume interrupted runs when Bork reopens** on — the default — Bork continues it automatically when you come back). Runs execute only while the app is open; there is no background server.
+- **Tools (local):** tasks (list/add/update/complete/delete), notes (list/add/update/delete), memory (list/add/remove), decisions (list/save/update/delete), chats (list/search/read), workspace files (list/read/write/delete, nested folders allowed), and a sandboxed JavaScript runner (`run_js`: 5 s default timeout, up to 15 s, async/await, `console.log`, `require("./other.js")` for workspace `.js`/`.json` modules, no DOM or network).
 - **Verification:** deterministic checks come first (saved tasks/notes/decisions/artifacts, valid HTML/design, document title, fenced code, non-empty answer), then a verifier pass checks every acceptance criterion with evidence. Failed results are revised; after the revision limit the card shows **Needs attention** with the remaining issues instead of claiming success. Things that cannot be checked locally (live facts, subjective taste) are marked unchecked. Short runs trim the verifier and revision draft limit to keep costs down.
 - **Token usage & limits:** the run card shows total tokens (input/output), cached tokens when the provider reports them, call count, and an estimated cost if you enter optional per-1M-token prices (including a separate cached-input price). Providers that don't report usage get a clear “est.” estimate. **Max output tokens / call** caps every model call, and **Token budget / Auto run** pauses a run with **Continue** when reached.
 - **Autonomy and Undo:** writes apply automatically with an activity log and per-change **Undo** plus **Undo all** (latest 20 operations). Deletes pause for an inline confirmation.
-- **Workspace:** files created by Auto live in **Workspace** (Auto bar). Open/preview, download or delete them; they are stored locally in `bork.workspace.v1`.
-- **Limits:** flat workspace filenames with `md/txt/html/css/js/json/csv` extensions, up to 40 files and 40,000 characters each; no web search or browsing; internal agent calls use strict JSON prompts with one repair retry and a stable static system prompt for better provider cache hits.
+- **Workspace:** files created by Auto or Code live in **Workspace** (Auto/Code bar). Open/preview, download or delete them; files may sit in folders (for example `src/utils/math.js`). They are stored locally in `bork.workspace.v1`.
+- **Limits:** workspace paths may include folders with `md/txt/html/css/js/json/csv` extensions, up to 40 files and 40,000 characters each; there is no real terminal, npm or background server (runs execute while the app is open). Internal agent calls use strict JSON prompts with one repair retry and a stable static system prompt for better provider cache hits.
 
 ## Composer and chat behaviour
 
@@ -86,7 +86,7 @@ Open **Settings → Local backup** to keep your data safe:
 | `js/markdown.js` | Small Markdown renderer (headings, lists, tables, code blocks) |
 | `js/export.js` | `.docx`, `.pptx`, `.xlsx`, print-to-PDF, CSV, design and animated slideshow helpers |
 | `js/providers.js` | OpenAI, Anthropic, Gemini, custom OpenAI-compatible streaming, usage capture + Demo replies |
-| `js/agent.js` | Auto agent loop, JSON protocol, local tools, self-verification, token tracking, workspace helpers, demo agent |
+| `js/agent.js` | Auto/Code agent loop, JSON protocol, local tools, sandboxed JS runner, GitHub tools (repo tree, search, PR), self-verification, token tracking, workspace helpers, demo agent |
 | `js/app.js` | State, storage, attachments, voice input, memory, modes, agent UI, helpers, tasks, notes and settings |
 | `relay/cloudflare-worker.js` | Optional stateless CORS relay Worker for blocked provider/GitHub hosts |
 
@@ -98,7 +98,7 @@ PDF and Office libraries load from jsDelivr (`pdfjs-dist`, `docx`, `xlsx`, `pptx
 - Custom provider base URLs, optional relay URLs and optional token prices are saved with your settings. If you use the CORS relay, provider requests (including API keys) pass through your own Worker only when a direct request is blocked; the Worker keeps no logs.
 - Token counts come from provider usage fields when streaming reports them; otherwise Bork marks them as estimated. Cost is an estimate based on the optional prices you enter and may differ from your provider's bill.
 - Auto runs and workspace files count toward browser storage limits; large logs and older undo snapshots are capped. When storage is full, Bork shows a warning.
-- Local agent tools work offline; optional web_search, web_fetch and GitHub tools need internet access (and may need the CORS relay for blocked hosts). Auto runs cannot execute while the tab is closed; paused or interrupted runs resume when you reopen the chat. Demo mode simulates the Auto loop locally.
+- Local agent tools work offline; optional web_search, web_fetch and GitHub tools need internet access (and may need the CORS relay for blocked hosts). Auto and Code runs cannot execute while the tab is closed; paused or interrupted runs resume when you reopen the chat (interrupted runs resume automatically unless you turn that off in Settings). Demo mode simulates the agent loop locally.
 - **Clear all data** in Settings removes all Bork keys from this browser.
 - Exported backups may include API keys and the GitHub token in plain text when keys are included; keep them private. Encrypted backups use your passphrase locally (there is no recovery if you forget it).
 - Demo mode is offline and produces sample responses — it is not a real model.

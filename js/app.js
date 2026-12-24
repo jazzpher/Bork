@@ -123,11 +123,11 @@
     code: {
       label: 'Code',
       title: 'Code',
-      subtitle: 'Write, debug, explain and refactor code in any language.',
-      placeholder: 'Describe what you want to build or paste code to fix…',
+      subtitle: 'Coding agent — plans, edits workspace files, runs JS checks and verifies.',
+      placeholder: 'Describe what to build, fix or explain…',
       emptyTitle: 'Let\'s build something.',
-      emptyText: 'Ask for a function, paste an error, or get code explained line by line. I can work in any language.',
-      chips: ['Write a debounce function in JavaScript', 'Write a Python script to rename files in bulk', 'Explain what a REST API is with an example', 'Review this SQL query for a slow join'],
+      emptyText: 'Bork plans the change, writes the files into Workspace, runs JavaScript checks and shows what it verified. Ask for a function, paste an error, or ask for a small app.',
+      chips: ['Write a debounce function in JavaScript and test it', 'Build a small todo app in src/app.js and check it', 'Explain what a REST API is with an example', 'Review this SQL query for a slow join'],
       system: CODE_SYSTEM
     },
     docs: {
@@ -213,7 +213,8 @@
       githubRepo: '',
       githubBranch: 'main',
       githubWorkflow: '',
-      githubToken: ''
+      githubToken: '',
+      autoResume: true
     };
   }
 
@@ -243,6 +244,7 @@
       if (typeof raw.githubBranch === 'string' && raw.githubBranch.trim()) out.githubBranch = raw.githubBranch.trim().slice(0, 120);
       if (typeof raw.githubWorkflow === 'string') out.githubWorkflow = raw.githubWorkflow.trim().slice(0, 160);
       if (typeof raw.githubToken === 'string') out.githubToken = raw.githubToken;
+      if (typeof raw.autoResume === 'boolean') out.autoResume = raw.autoResume;
     }
     if (out.provider !== 'demo' && out.provider !== 'custom' && !out.model) {
       out.model = PROVIDERS[out.provider].defaultModel || '';
@@ -599,7 +601,7 @@
     var out = [];
     list.forEach(function (f) {
       if (!f || typeof f !== 'object') return;
-      if (typeof f.path !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,60}\.(md|txt|html|css|js|json|csv)$/i.test(f.path)) return;
+      if (typeof f.path !== 'string' || f.path.length > 120 || !/^[a-z0-9][a-z0-9._-]{0,40}(\/[a-z0-9][a-z0-9._-]{0,40}){0,4}\.(md|txt|html|css|js|json|csv)$/i.test(f.path)) return;
       if (seen[f.path]) return;
       if (typeof f.content !== 'string' || !f.content.trim()) return;
       seen[f.path] = true;
@@ -1866,24 +1868,43 @@
     attachCodeButtons(container);
   }
 
-  function findAgentMessage(msgId) {
-    var conv = getActiveConversation('auto');
-    if (!conv) return null;
-    for (var i = 0; i < conv.messages.length; i++) {
-      if (conv.messages[i].id === msgId) return conv.messages[i];
+  function locateAgentMessage(msgId) {
+    for (var m = 0; m < MODE_ORDER.length; m++) {
+      var mode = MODE_ORDER[m];
+      var box = state.chats[mode];
+      if (!box || !Array.isArray(box.conversations)) continue;
+      for (var c = 0; c < box.conversations.length; c++) {
+        var conv = box.conversations[c];
+        var list = conv && conv.messages ? conv.messages : [];
+        for (var i = 0; i < list.length; i++) {
+          if (list[i] && list[i].id === msgId) return { msg: list[i], conv: conv, mode: mode };
+        }
+      }
     }
     return null;
   }
 
+  function findAgentMessage(msgId) {
+    var loc = locateAgentMessage(msgId);
+    return loc ? loc.msg : null;
+  }
+
   function refreshAgentMessage(msg) {
-    if (!msg || state.mode !== 'auto') return;
+    if (!msg) return;
+    var active = getActiveConversation(state.mode);
+    if (!active || !Array.isArray(active.messages)) return;
+    var inActive = false;
+    for (var i = 0; i < active.messages.length; i++) {
+      if (active.messages[i] && active.messages[i].id === msg.id) { inActive = true; break; }
+    }
+    if (!inActive) return;
     var sel = '.msg[data-msg-id="' + String(msg.id).replace(/"/g, '\\"') + '"]';
     var node = messagesEl ? messagesEl.querySelector(sel) : null;
     if (!node) {
       renderMessages();
       return;
     }
-    var fresh = buildMessageEl(msg, 'auto');
+    var fresh = buildMessageEl(msg, state.mode);
     node.replaceWith(fresh);
     scrollToBottom(false);
   }
@@ -1914,47 +1935,47 @@
   }
 
   function flushAutoQueue() {
-    if (!state.autoQueue.length || state.streaming || state.mode !== 'auto') return;
+    if (!state.autoQueue.length || state.streaming || (state.mode !== 'auto' && state.mode !== 'code')) return;
     var next = state.autoQueue.shift();
     updateQueueBar();
     if (!next) return;
     setTimeout(function () {
-      if (state.mode === 'auto' && !state.streaming) sendMessage(next.text, next.attachments);
+      if ((state.mode === 'auto' || state.mode === 'code') && !state.streaming) sendMessage(next.text, next.attachments);
     }, 80);
   }
 
   function applyAgentRunUpdate(msgId, run) {
-    var conv = getActiveConversation('auto');
-    if (!conv) return;
-    var msg = null;
-    for (var i = 0; i < conv.messages.length; i++) {
-      if (conv.messages[i].id === msgId) { msg = conv.messages[i]; break; }
-    }
-    if (!msg) return;
+    var loc = locateAgentMessage(msgId);
+    if (!loc) return;
+    var conv = loc.conv;
+    var msg = loc.msg;
     msg.meta = msg.meta || {};
     msg.meta.agentRun = run;
     if (run.path) {
       msg.meta.autoPath = run.path;
       if (run.path === 'docs' || run.path === 'letter') msg.meta.docsType = 'docx';
-      state.autoLast = run.path;
-      updateAutoBar();
+      if (loc.mode === 'auto') {
+        state.autoLast = run.path;
+        updateAutoBar();
+      }
     }
     if (run.finalDraft) msg.content = run.finalDraft;
     conv.updatedAt = Date.now();
     saveChats();
-    if (state.mode === 'auto') refreshAgentMessage(msg);
+    refreshAgentMessage(msg);
   }
 
-  async function sendAgentMessage(text, attachments) {
+  async function sendAgentMessage(text, attachments, mode) {
     if (!window.BorkAgent) {
       toast('Agent is not available');
       return;
     }
-    var mode = 'auto';
+    mode = mode === 'code' ? 'code' : 'auto';
     var conv = ensureActiveConversation(mode);
     var convId = conv.id;
     var userMsg = { id: uid(), role: 'user', content: text };
     if (attachments && attachments.length) userMsg.attachments = attachments;
+    if (mode === 'code') userMsg.meta = { autoPath: 'code' };
     conv.messages.push(userMsg);
     if (conv.titleAuto) {
       conv.title = deriveChatTitle(text || (attachments && attachments[0] && attachments[0].name) || '');
@@ -1965,7 +1986,7 @@
       role: 'assistant',
       content: '',
       meta: {
-        autoPath: state.autoChoice && state.autoChoice !== 'auto' ? state.autoChoice : 'general',
+        autoPath: mode === 'code' ? 'code' : (state.autoChoice && state.autoChoice !== 'auto' ? state.autoChoice : 'general'),
         agentRun: null
       }
     };
@@ -1983,9 +2004,10 @@
     var opts = {
       userMessageId: userMsg.id,
       convId: convId,
+      convMode: mode,
       text: text,
       attachments: attachments || [],
-      autoChoice: state.autoChoice,
+      autoChoice: mode === 'code' ? 'code' : state.autoChoice,
       fallback: fallbackOptionForSettings(state.settings),
       signal: state.abortController.signal,
       onUpdate: function (run) { applyAgentRunUpdate(placeholder.id, run); }
@@ -2014,7 +2036,7 @@
         state.abortController = null;
       }
       updateComposerState();
-      if (state.mode === 'auto') refreshAgentMessage(placeholder);
+      refreshAgentMessage(placeholder);
       if (chatsModal && !chatsModal.hidden) renderChatsList();
       var endRun = placeholder.meta && placeholder.meta.agentRun;
       var endStatus = endRun && endRun.status;
@@ -2032,15 +2054,17 @@
       return;
     }
     var run = msg.meta.agentRun;
-    var conv = getActiveConversation('auto');
+    var loc = locateAgentMessage(msg.id);
+    var convMode = loc ? loc.mode : (run.convMode || 'auto');
+    var conv = loc ? loc.conv : getActiveConversation('auto');
     var convId = conv ? conv.id : (run.convId || '');
     state.streaming = true;
-    state.streamMode = 'auto';
-    state.live = { mode: 'auto', convId: convId, text: '', agent: true, msgId: msg.id };
+    state.streamMode = convMode;
+    state.live = { mode: convMode, convId: convId, text: '', agent: true, msgId: msg.id };
     state.abortController = new AbortController();
     updateComposerState();
     refreshAgentMessage(msg);
-    if (state.mode === 'auto') scrollToBottom(false);
+    if (state.mode === convMode) scrollToBottom(false);
     var opts = {
       signal: state.abortController.signal,
       onUpdate: function (r) { applyAgentRunUpdate(msg.id, r); }
@@ -2059,7 +2083,7 @@
         state.abortController = null;
       }
       updateComposerState();
-      if (state.mode === 'auto') refreshAgentMessage(msg);
+      refreshAgentMessage(msg);
       if (chatsModal && !chatsModal.hidden) renderChatsList();
       if (run.status === 'done' || run.status === 'partial' || run.status === 'failed' || run.status === 'stopped') {
         flushAutoQueue();
@@ -2203,6 +2227,28 @@
     if (changed) saveChats();
   }
 
+  function autoResumeInterrupted() {
+    if (!state.settings.autoResume || state.streaming) return;
+    var candidate = null;
+    MODE_ORDER.forEach(function (mode) {
+      var box = state.chats[mode];
+      if (!box || !Array.isArray(box.conversations)) return;
+      box.conversations.forEach(function (conv) {
+        (conv.messages || []).forEach(function (msg) {
+          var run = msg && msg.meta && msg.meta.agentRun;
+          if (!run || run.status !== 'interrupted') return;
+          var ts = run.updatedAt || run.createdAt || 0;
+          if (!candidate || ts > candidate.ts) candidate = { msg: msg, ts: ts, mode: mode };
+        });
+      });
+    });
+    if (!candidate) return;
+    setTimeout(function () {
+      if (state.streaming) return;
+      resumeAgentMessage(candidate.msg);
+    }, 600);
+  }
+
   /* ---------- Empty state ---------- */
 
   function chipsFor(mode) {
@@ -2299,7 +2345,9 @@
       buttons[i].setAttribute('aria-pressed', path === choice ? 'true' : 'false');
     }
     if (autoPathInfo) {
-      if (choice === 'auto') {
+      if (state.mode === 'code') {
+        autoPathInfo.textContent = 'Code agent — plans, edits workspace files, runs JS checks and verifies';
+      } else if (choice === 'auto') {
         autoPathInfo.textContent = last ? 'Auto chose ' + pathLabel(last) + ' — tap a path to switch' : 'Auto picks the right path';
       } else {
         autoPathInfo.textContent = 'Using ' + pathLabel(choice) + ' for Auto';
@@ -2882,7 +2930,11 @@
 
     var mode = state.mode;
     if (mode === 'auto') {
-      await sendAgentMessage(text, attachments);
+      await sendAgentMessage(text, attachments, 'auto');
+      return;
+    }
+    if (mode === 'code') {
+      await sendAgentMessage(text, attachments, 'code');
       return;
     }
     var autoPath = '';
@@ -3096,7 +3148,7 @@
     if (!files.length) {
       var empty = document.createElement('div');
       empty.className = 'empty-list workspace-empty';
-      empty.textContent = 'No workspace files yet. Ask Bork in Auto mode to create one.';
+      empty.textContent = 'No workspace files yet. Ask Bork in Auto or Code mode to create one.';
       workspaceList.appendChild(empty);
       return;
     }
@@ -3181,14 +3233,15 @@
 
     docsBar.hidden = mode !== 'docs';
     personalTabs.hidden = mode !== 'personal';
-    autoBar.hidden = mode !== 'auto';
+    autoBar.hidden = mode !== 'auto' && mode !== 'code';
+    if (autoPaths) autoPaths.hidden = mode !== 'auto';
     var showHelper = mode === 'letter' || mode === 'decision' || mode === 'video';
     helperArea.hidden = !showHelper;
     letterPanel.hidden = mode !== 'letter';
     decisionPanel.hidden = mode !== 'decision';
     videoReviewPanel.hidden = mode !== 'video';
     videoMakePanel.hidden = mode !== 'video';
-    if (mode === 'auto') updateAutoBar();
+    if (mode === 'auto' || mode === 'code') updateAutoBar();
     if (mode === 'decision') renderSavedDecisions();
 
     var showChat = mode !== 'personal' || state.personalTab === 'assistant';
@@ -4158,6 +4211,7 @@
     if ($('githubBranchInput')) $('githubBranchInput').value = s.githubBranch || 'main';
     if ($('githubWorkflowInput')) $('githubWorkflowInput').value = s.githubWorkflow || '';
     if ($('githubTokenInput')) $('githubTokenInput').value = s.githubToken || '';
+    if ($('autoResumeCheckbox')) $('autoResumeCheckbox').checked = s.autoResume !== false;
     if ($('backupIncludeKeysCheckbox')) $('backupIncludeKeysCheckbox').checked = true;
     if ($('backupPassphraseInput')) $('backupPassphraseInput').value = '';
     openModal(settingsModal);
@@ -4205,6 +4259,7 @@
     githubBranch = githubBranch || 'main';
     var githubWorkflow = $('githubWorkflowInput') ? $('githubWorkflowInput').value.trim() : '';
     var githubToken = $('githubTokenInput') ? $('githubTokenInput').value.trim() : '';
+    var autoResume = $('autoResumeCheckbox') ? $('autoResumeCheckbox').checked : true;
     if (githubRepo && !githubToken) error = 'Add a GitHub token for the configured repo, or clear the repo.';
     function readNum(id) {
       var el = $(id);
@@ -4235,7 +4290,8 @@
       githubRepo: githubRepo,
       githubBranch: githubBranch,
       githubWorkflow: githubWorkflow,
-      githubToken: githubToken
+      githubToken: githubToken,
+      autoResume: autoResume
     };
     if (memoryInput) {
       state.memory = memoryInput.value.split(/\r?\n+/).map(function (line) {
@@ -5073,7 +5129,7 @@
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         if (state.streaming) {
-          if (state.mode === 'auto' && state.live && state.live.agent && !voice) {
+          if ((state.mode === 'auto' || state.mode === 'code') && state.live && state.live.agent && !voice) {
             var qText = input.value.trim();
             var qAtts = pendingAttachments.slice();
             if (qText || qAtts.length) {
@@ -5081,7 +5137,7 @@
               input.value = '';
               autoGrow();
               clearPendingAttachments();
-              toast('Queued for the next Auto run');
+              toast('Queued for the next run');
             }
           }
           return;
@@ -5250,6 +5306,7 @@
     updateProviderBadge();
     updateWorkspaceCount();
     applyView();
+    autoResumeInterrupted();
   }
 
   init();
